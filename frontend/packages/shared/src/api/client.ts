@@ -1,0 +1,192 @@
+import type { ApiErrorBody, HealthResponse, RefreshResponse } from "../types/api";
+
+export class ApiClientError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly details?: unknown;
+
+  constructor(status: number, code: string, message: string, details?: unknown) {
+    super(message);
+    this.name = "ApiClientError";
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+}
+
+export interface SessionTokens {
+  accessToken: string | null;
+  refreshToken: string | null;
+  mediaTicket: string | null;
+}
+
+export interface ApiClientHooks {
+  getBaseUrl: () => string;
+  getTokens: () => SessionTokens;
+  onTokensRefreshed: (tokens: RefreshResponse) => void;
+  onAuthFailure: () => void;
+}
+
+export function normalizeBaseUrl(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "http://127.0.0.1:8000";
+  const withProto = /^https?:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`;
+  return withProto.replace(/\/+$/, "");
+}
+
+export class ApiClient {
+  private hooks: ApiClientHooks;
+  private refreshPromise: Promise<RefreshResponse | null> | null = null;
+
+  constructor(hooks: ApiClientHooks) {
+    this.hooks = hooks;
+  }
+
+  get baseUrl(): string {
+    return normalizeBaseUrl(this.hooks.getBaseUrl());
+  }
+
+  resolveAssetUrl(relativeOrAbsUrl: string | null | undefined): string | null {
+    if (!relativeOrAbsUrl) return null;
+    if (/^(https?:|blob:|data:|asset:)/i.test(relativeOrAbsUrl)) {
+      return relativeOrAbsUrl;
+    }
+    const base = this.baseUrl;
+    const path = relativeOrAbsUrl.startsWith("/") ? relativeOrAbsUrl : `/${relativeOrAbsUrl}`;
+    const { mediaTicket } = this.hooks.getTokens();
+    if (!mediaTicket || path.includes("ticket=")) {
+      return `${base}${path}`;
+    }
+    const sep = path.includes("?") ? "&" : "?";
+    return `${base}${path}${sep}ticket=${encodeURIComponent(mediaTicket)}`;
+  }
+
+  resolveStreamUrl(streamUrl: string): string {
+    if (/^https?:\/\//i.test(streamUrl)) return streamUrl;
+    const path = streamUrl.startsWith("/") ? streamUrl : `/${streamUrl}`;
+    return `${this.baseUrl}${path}`;
+  }
+
+  async checkHealth(overrideBaseUrl?: string): Promise<{ health: HealthResponse; latencyMs: number }> {
+    const target = normalizeBaseUrl(overrideBaseUrl ?? this.baseUrl);
+    const start = performance.now();
+    const res = await fetch(`${target}/api/v1/health`, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+    });
+    const latencyMs = Math.round(performance.now() - start);
+    if (!res.ok) {
+      throw new ApiClientError(res.status, "HEALTH_CHECK_FAILED", `服务器响应异常 (${res.status})`);
+    }
+    const health = (await res.json()) as HealthResponse;
+    return { health, latencyMs };
+  }
+
+  async request<T>(
+    path: string,
+    init: RequestInit & { skipAuth?: boolean; _retried?: boolean } = {}
+  ): Promise<T> {
+    const { skipAuth = false, _retried = false, headers: customHeaders, body, ...rest } = init;
+    const url = `${this.baseUrl}${path.startsWith("/") ? path : `/${path}`}`;
+    const headers = new Headers(customHeaders);
+
+    if (!(body instanceof FormData) && body !== undefined && !headers.has("Content-Type")) {
+      headers.set("Content-Type", "application/json");
+    }
+    if (!skipAuth) {
+      const { accessToken } = this.hooks.getTokens();
+      if (accessToken) {
+        headers.set("Authorization", `Bearer ${accessToken}`);
+      }
+    }
+
+    let res: Response;
+    try {
+      res = await fetch(url, { ...rest, headers, body });
+    } catch (err) {
+      throw new ApiClientError(
+        0,
+        "NETWORK_ERROR",
+        "无法连接到服务器，请检查服务器地址或网络状态",
+        err instanceof Error ? err.message : String(err)
+      );
+    }
+
+    if (res.status === 401 && !skipAuth && !_retried) {
+      const refreshed = await this.tryRefresh();
+      if (refreshed) {
+        return this.request<T>(path, { ...init, _retried: true });
+      }
+      this.hooks.onAuthFailure();
+    }
+
+    if (res.status === 204) {
+      return undefined as T;
+    }
+
+    const contentType = res.headers.get("content-type") ?? "";
+    const isJson = contentType.includes("application/json");
+    const payload = isJson ? await res.json().catch(() => null) : await res.text().catch(() => null);
+
+    if (!res.ok) {
+      const errBody = payload as ApiErrorBody | null;
+      const code = errBody?.error?.code ?? `HTTP_${res.status}`;
+      const message = errBody?.error?.message ?? `请求失败 (${res.status})`;
+      throw new ApiClientError(res.status, code, message, errBody?.error?.details);
+    }
+
+    return payload as T;
+  }
+
+  get<T>(path: string, skipAuth = false): Promise<T> {
+    return this.request<T>(path, { method: "GET", skipAuth });
+  }
+
+  post<T>(path: string, data?: unknown, skipAuth = false): Promise<T> {
+    const body = data instanceof FormData ? data : data !== undefined ? JSON.stringify(data) : undefined;
+    return this.request<T>(path, { method: "POST", body, skipAuth });
+  }
+
+  patch<T>(path: string, data?: unknown): Promise<T> {
+    return this.request<T>(path, {
+      method: "PATCH",
+      body: data !== undefined ? JSON.stringify(data) : undefined,
+    });
+  }
+
+  put<T>(path: string, data?: unknown): Promise<T> {
+    return this.request<T>(path, {
+      method: "PUT",
+      body: data !== undefined ? JSON.stringify(data) : undefined,
+    });
+  }
+
+  delete<T = void>(path: string): Promise<T> {
+    return this.request<T>(path, { method: "DELETE" });
+  }
+
+  private async tryRefresh(): Promise<RefreshResponse | null> {
+    const { refreshToken } = this.hooks.getTokens();
+    if (!refreshToken) return null;
+    if (!this.refreshPromise) {
+      this.refreshPromise = (async () => {
+        try {
+          const res = await fetch(`${this.baseUrl}/api/v1/auth/refresh`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ refresh_token: refreshToken }),
+          });
+          if (!res.ok) return null;
+          const data = (await res.json()) as RefreshResponse;
+          this.hooks.onTokensRefreshed(data);
+          return data;
+        } catch {
+          return null;
+        } finally {
+          this.refreshPromise = null;
+        }
+      })();
+    }
+    return this.refreshPromise;
+  }
+}

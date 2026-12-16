@@ -1,0 +1,4 @@
+@import "../../../packages/shared/src/styles/theme.css";
+@tailwind base;
+@tailwind components;
+@tailwind utilities;

@@ -1,0 +1,266 @@
+import React, { useState } from "react";
+import type { CachePolicy, MotionLevel, ThemeMode, UserProfile } from "@honey-starlight/shared";
+import { CheckCircle2, Globe, LogOut, Save } from "lucide-react";
+import { useAuth } from "../state/AuthContext";
+import { useSettings } from "../state/SettingsContext";
+import { useToast } from "../state/ToastContext";
+
+export const SettingsPage: React.FC = () => {
+  const { api, user, setUser, serverUrl, setServerUrl, logout } = useAuth();
+  const { settings, updateSettings } = useSettings();
+  const { notify } = useToast();
+
+  const [urlInput, setUrlInput] = useState(serverUrl);
+  const [nickname, setNickname] = useState(user?.nickname ?? "");
+  const [oldPassword, setOldPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [healthResult, setHealthResult] = useState<string | null>(null);
+
+  const handleSaveServer = async () => {
+    setServerUrl(urlInput);
+    try {
+      const { health, latencyMs } = await api.checkHealth(urlInput);
+      setHealthResult(`连接正常 · ${health.app} v${health.version} (${latencyMs}ms)`);
+      notify("服务器地址已保存并校验连通", "success");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "无法连接到目标服务器";
+      setHealthResult(msg);
+      notify(msg, "error");
+    }
+  };
+
+  const handleUpdateNickname = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const updated = await api.patch<UserProfile>("/api/v1/users/me", { nickname: nickname.trim() });
+      setUser(updated);
+      notify("昵称已更新", "success");
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "修改昵称失败", "error");
+    }
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await api.put("/api/v1/users/me/password", {
+        old_password: oldPassword,
+        new_password: newPassword,
+      });
+      setOldPassword("");
+      setNewPassword("");
+      notify("密码修改成功", "success");
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "修改密码失败", "error");
+    }
+  };
+
+  return (
+    <div className="mx-auto max-w-3xl space-y-6 pb-8">
+      <h1 className="text-xl font-semibold text-[var(--text-primary)]">设置与偏好</h1>
+
+      <section className="hs-glass space-y-4 rounded-2xl p-5">
+        <h2 className="text-sm font-semibold text-[var(--text-primary)]">外观与动效</h2>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div>
+            <p className="font-medium text-[var(--text-primary)]">主题模式</p>
+            <p className="text-[var(--text-secondary)]">默认深邃夜蓝 + 暖琥珀蜂蜜金</p>
+          </div>
+          <div className="flex gap-1.5 rounded-xl bg-[var(--bg-elevated)] p-1">
+            {(
+              [
+                { id: "dark", label: "深色" },
+                { id: "light", label: "浅色" },
+                { id: "system", label: "跟随系统" },
+              ] as { id: ThemeMode; label: string }[]
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => updateSettings({ theme: opt.id })}
+                className={`rounded-lg px-3 py-1.5 transition ${
+                  settings.theme === opt.id
+                    ? "bg-[var(--accent-honey)] font-semibold text-[#0b1020]"
+                    : "text-[var(--text-secondary)]"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div>
+            <p className="font-medium text-[var(--text-primary)]">动效强度</p>
+            <p className="text-[var(--text-secondary)]">低配核显或省电场景可切换「克制」模式</p>
+          </div>
+          <div className="flex gap-1.5 rounded-xl bg-[var(--bg-elevated)] p-1">
+            {(
+              [
+                { id: "minimal", label: "克制" },
+                { id: "standard", label: "标准" },
+                { id: "rich", label: "丰富" },
+              ] as { id: MotionLevel; label: string }[]
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => updateSettings({ motionLevel: opt.id })}
+                className={`rounded-lg px-3 py-1.5 transition ${
+                  settings.motionLevel === opt.id
+                    ? "bg-[var(--accent-honey)] font-semibold text-[#0b1020]"
+                    : "text-[var(--text-secondary)]"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="hs-glass space-y-4 rounded-2xl p-5 text-xs">
+        <h2 className="text-sm font-semibold text-[var(--text-primary)]">音频缓存与桌面行为</h2>
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="font-medium text-[var(--text-primary)]">本地音频缓存策略</p>
+            <p className="text-[var(--text-secondary)]">可随时关闭或改为仅手动点击确认缓存</p>
+          </div>
+          <select
+            value={settings.cachePolicy}
+            onChange={(e) => updateSettings({ cachePolicy: e.target.value as CachePolicy })}
+            className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-[var(--text-primary)] outline-none"
+          >
+            <option value="auto">自动缓存（默认）</option>
+            <option value="manual">手动确认缓存</option>
+            <option value="off">关闭本地缓存</option>
+          </select>
+        </div>
+
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <p className="font-medium text-[var(--text-primary)]">最大缓存上限：{settings.maxCacheGb} GB</p>
+            <p className="text-[var(--text-secondary)]">超过上限时自动按最久未播淘汰</p>
+          </div>
+          <input
+            type="range"
+            min={1}
+            max={20}
+            value={settings.maxCacheGb}
+            onChange={(e) => updateSettings({ maxCacheGb: Number(e.target.value) })}
+            className="w-36 accent-[var(--accent-honey)]"
+          />
+        </div>
+
+        <label className="flex cursor-pointer items-center justify-between">
+          <div>
+            <p className="font-medium text-[var(--text-primary)]">点击关闭按钮时最小化到系统托盘</p>
+            <p className="text-[var(--text-secondary)]">参考明透播放器行为，关闭不中断后台听歌</p>
+          </div>
+          <input
+            type="checkbox"
+            checked={settings.closeToTray}
+            onChange={(e) => updateSettings({ closeToTray: e.target.checked })}
+            className="h-4 w-4 accent-[var(--accent-honey)]"
+          />
+        </label>
+
+        <label className="flex cursor-pointer items-center justify-between">
+          <div>
+            <p className="font-medium text-[var(--text-primary)]">切歌轻柔淡入</p>
+            <p className="text-[var(--text-secondary)]">避免深夜切歌时突兀爆音</p>
+          </div>
+          <input
+            type="checkbox"
+            checked={settings.fadeInOnSwitch}
+            onChange={(e) => updateSettings({ fadeInOnSwitch: e.target.checked })}
+            className="h-4 w-4 accent-[var(--accent-honey)]"
+          />
+        </label>
+      </section>
+
+      <section className="hs-glass space-y-3 rounded-2xl p-5 text-xs">
+        <h2 className="flex items-center gap-1.5 text-sm font-semibold text-[var(--text-primary)]">
+          <Globe size={15} className="text-[var(--accent-star)]" /> 服务器连接地址
+        </h2>
+        <div className="flex gap-2">
+          <input
+            value={urlInput}
+            onChange={(e) => setUrlInput(e.target.value)}
+            placeholder="http://<公网IP>:8000"
+            className="flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-[var(--text-primary)] outline-none"
+          />
+          <button
+            type="button"
+            onClick={() => void handleSaveServer()}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent-honey)] px-4 py-2 font-semibold text-[#0b1020]"
+          >
+            <Save size={13} /> 保存并测试
+          </button>
+        </div>
+        {healthResult && (
+          <p className="flex items-center gap-1.5 text-[11px] text-[var(--status-success)]">
+            <CheckCircle2 size={13} /> {healthResult}
+          </p>
+        )}
+      </section>
+
+      <section className="hs-glass space-y-4 rounded-2xl p-5 text-xs">
+        <h2 className="text-sm font-semibold text-[var(--text-primary)]">账号与安全</h2>
+        <form onSubmit={handleUpdateNickname} className="flex gap-2">
+          <input
+            value={nickname}
+            onChange={(e) => setNickname(e.target.value)}
+            placeholder="昵称"
+            className="flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 outline-none"
+          />
+          <button
+            type="submit"
+            className="rounded-xl border border-[var(--border-strong)] px-4 py-2 hover:border-[var(--accent-honey)]"
+          >
+            更新昵称
+          </button>
+        </form>
+
+        <form onSubmit={handleChangePassword} className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+          <input
+            type="password"
+            required
+            value={oldPassword}
+            onChange={(e) => setOldPassword(e.target.value)}
+            placeholder="当前密码"
+            className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 outline-none"
+          />
+          <input
+            type="password"
+            required
+            minLength={6}
+            value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
+            placeholder="新密码（至少 6 位）"
+            className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 outline-none"
+          />
+          <button
+            type="submit"
+            className="rounded-xl border border-[var(--border-strong)] px-4 py-2 hover:border-[var(--accent-honey)]"
+          >
+            修改密码
+          </button>
+        </form>
+
+        <div className="border-t border-[var(--border-subtle)] pt-3">
+          <button
+            type="button"
+            onClick={() => void logout()}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--status-danger)]/50 px-4 py-2 text-[var(--status-danger)] hover:bg-[var(--status-danger)]/10"
+          >
+            <LogOut size={14} /> 退出登录
+          </button>
+        </div>
+      </section>
+    </div>
+  );
+};

@@ -1,0 +1,14 @@
+alembic>=1.13,<2
+argon2-cffi>=21.3,<26
+email-validator>=2.2,<3
+fastapi>=0.115,<1
+mutagen>=1.47,<2
+Pillow>=11.3,<13
+psycopg[binary]>=3.2,<4
+pydantic>=2.9,<3
+pydantic-settings>=2.6,<3
+PyJWT>=2.10,<3
+python-multipart>=0.0.22,<1
+redis>=5.2,<8
+SQLAlchemy>=2.0.36,<2.1
+uvicorn>=0.32,<1

@@ -1,0 +1,202 @@
+import React from "react";
+import { CATEGORY_LABELS, formatDuration } from "@honey-starlight/shared";
+import {
+  CheckCircle2,
+  ChevronDown,
+  Download,
+  Heart,
+  Music2,
+  Pause,
+  Play,
+  SkipBack,
+  SkipForward,
+  Sparkles,
+} from "lucide-react";
+import { useAuth } from "../state/AuthContext";
+import { usePlayer } from "../state/PlayerContext";
+import { useSettings } from "../state/SettingsContext";
+
+export const FullscreenPlayer: React.FC = () => {
+  const { api } = useAuth();
+  const { settings, cachedIds } = useSettings();
+  const {
+    currentTrack,
+    isPlaying,
+    currentTime,
+    duration,
+    fullscreenOpen,
+    cachingTrackIds,
+    setFullscreenOpen,
+    togglePlay,
+    playNext,
+    playPrev,
+    seek,
+    toggleFavorite,
+    manualCacheTrack,
+  } = usePlayer();
+
+  if (!fullscreenOpen || !currentTrack) return null;
+
+  const coverUrl = api.resolveAssetUrl(currentTrack.cover_full_url ?? currentTrack.cover_thumb_url);
+  const isCached = cachedIds.has(currentTrack.id);
+  const isCaching = cachingTrackIds.has(currentTrack.id);
+
+  return (
+    <div className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-[var(--bg-canvas)]">
+      {coverUrl && (
+        <div
+          className="pointer-events-none absolute inset-0 scale-110 bg-cover bg-center opacity-25 blur-3xl transition-all duration-700"
+          style={{ backgroundImage: `url(${coverUrl})` }}
+        />
+      )}
+      <div className="hs-ambient-canvas pointer-events-none absolute inset-0 opacity-75" />
+
+      <header className="relative z-10 flex items-center justify-between px-8 py-5">
+        <button
+          type="button"
+          onClick={() => setFullscreenOpen(false)}
+          className="flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs text-[var(--text-primary)] transition hover:border-[var(--accent-honey)]"
+        >
+          <ChevronDown size={15} /> 收起沉浸播放
+        </button>
+
+        <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+          <span className="rounded-full bg-[var(--bg-surface)] px-3 py-1">
+            {CATEGORY_LABELS[currentTrack.category]}
+          </span>
+          {currentTrack.album_title && (
+            <span className="rounded-full bg-[var(--bg-surface)] px-3 py-1">
+              {currentTrack.album_title}
+            </span>
+          )}
+        </div>
+      </header>
+
+      <main className="relative z-10 mx-auto grid w-full max-w-5xl flex-1 grid-cols-1 items-center gap-10 px-8 pb-8 md:grid-cols-2">
+        <div className="flex flex-col items-center">
+          <div className="relative flex h-72 w-72 items-center justify-center rounded-full border-4 border-[var(--border-strong)] bg-[var(--bg-elevated)] shadow-2xl">
+            <div
+              className={`h-64 w-64 overflow-hidden rounded-full hs-spin-slow ${
+                isPlaying ? "" : "hs-spin-paused"
+              }`}
+            >
+              {coverUrl ? (
+                <img src={coverUrl} alt={currentTrack.title} className="h-full w-full object-cover" />
+              ) : (
+                <div className="flex h-full w-full items-center justify-center text-[var(--text-secondary)]">
+                  <Music2 size={56} />
+                </div>
+              )}
+            </div>
+            <div className="pointer-events-none absolute h-12 w-12 rounded-full border-2 border-[var(--accent-honey)]/60 bg-[var(--bg-canvas)]" />
+          </div>
+
+          <div className="mt-7 text-center">
+            <h2 className="text-2xl font-semibold text-[var(--text-primary)]">{currentTrack.title}</h2>
+            <p className="mt-1 text-sm text-[var(--text-secondary)]">
+              {currentTrack.artist}
+              {currentTrack.original_artist ? ` · 原唱: ${currentTrack.original_artist}` : ""}
+            </p>
+          </div>
+
+          <div className="mt-5 flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => void toggleFavorite(currentTrack)}
+              className={`flex items-center gap-1.5 rounded-full border px-4 py-1.5 text-xs transition ${
+                currentTrack.is_favorited
+                  ? "border-[var(--accent-honey)] bg-[var(--accent-honey-soft)] text-[var(--accent-honey)]"
+                  : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]"
+              }`}
+            >
+              <Heart size={13} fill={currentTrack.is_favorited ? "currentColor" : "none"} />
+              {currentTrack.is_favorited ? "已收藏" : "收藏"}
+            </button>
+
+            {isCached ? (
+              <span className="flex items-center gap-1.5 rounded-full bg-[var(--accent-star-soft)] px-4 py-1.5 text-xs text-[var(--accent-star)]">
+                <CheckCircle2 size={13} /> 已缓存到本地
+              </span>
+            ) : settings.cachePolicy !== "off" ? (
+              <button
+                type="button"
+                disabled={isCaching}
+                onClick={() => void manualCacheTrack(currentTrack)}
+                className="flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-1.5 text-xs text-[var(--text-primary)] transition hover:border-[var(--accent-star)] hover:text-[var(--accent-star)]"
+              >
+                <Download size={13} /> {isCaching ? "缓存中..." : "手动缓存本地"}
+              </button>
+            ) : null}
+          </div>
+
+          <div className="mt-6 w-full max-w-sm">
+            <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+              <span className="tabular-nums w-10 text-right">{formatDuration(currentTime)}</span>
+              <input
+                type="range"
+                min={0}
+                max={Math.max(duration, 1)}
+                step={0.5}
+                value={Math.min(currentTime, Math.max(duration, 1))}
+                onChange={(e) => seek(Number(e.target.value))}
+                className="h-1.5 flex-1 cursor-pointer accent-[var(--accent-honey)]"
+              />
+              <span className="tabular-nums w-10">{formatDuration(duration)}</span>
+            </div>
+            <div className="mt-4 flex items-center justify-center gap-6">
+              <button
+                type="button"
+                onClick={playPrev}
+                className="rounded-full p-2 text-[var(--text-primary)] hover:text-[var(--accent-honey)]"
+              >
+                <SkipBack size={22} />
+              </button>
+              <button
+                type="button"
+                onClick={togglePlay}
+                className="flex h-12 w-12 items-center justify-center rounded-full bg-[var(--accent-honey)] text-[#0b1020] shadow-lg transition hover:scale-105"
+              >
+                {isPlaying ? <Pause size={22} /> : <Play size={22} className="translate-x-0.5" />}
+              </button>
+              <button
+                type="button"
+                onClick={playNext}
+                className="rounded-full p-2 text-[var(--text-primary)] hover:text-[var(--accent-honey)]"
+              >
+                <SkipForward size={22} />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className="hs-glass flex h-96 flex-col items-center justify-center rounded-3xl p-8 text-center">
+          <Sparkles size={26} className="mb-3 text-[var(--accent-honey)]" />
+          {currentTrack.lyrics_supported ? (
+            <>
+              <p className="text-base font-medium text-[var(--text-primary)]">
+                双语同步歌词 · M2 即将上线
+              </p>
+              <p className="mt-2 max-w-sm text-xs leading-relaxed text-[var(--text-secondary)]">
+                该曲目属于 Original / Cover 歌词支持范围。M2 阶段将接入日文原文 + 中文译文 + 可选罗马音同步滚动歌词。
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="text-base font-medium text-[var(--text-primary)]">
+                现场 / 歌回版纯氛围聆听模式
+              </p>
+              <p className="mt-2 max-w-sm text-xs leading-relaxed text-[var(--text-secondary)]">
+                依据 v1 规划，歌回切片与现场录音版本暂不启用歌词时间轴匹配，愿你在深夜星光里静静听歌。
+              </p>
+            </>
+          )}
+          {currentTrack.notes && (
+            <p className="mt-5 rounded-xl bg-[var(--bg-elevated)] px-4 py-2 text-xs text-[var(--text-secondary)]">
+              备注：{currentTrack.notes}
+            </p>
+          )}
+        </div>
+      </main>
+    </div>
+  );
+};

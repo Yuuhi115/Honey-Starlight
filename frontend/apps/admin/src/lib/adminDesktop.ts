@@ -1,0 +1,122 @@
+interface TauriInternals {
+  invoke: <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
+}
+
+declare global {
+  interface Window {
+    __TAURI_INTERNALS__?: TauriInternals;
+  }
+}
+
+export interface LocalToolConfig {
+  ytDlpPath: string;
+  ffmpegPath: string;
+  proxyUrl: string;
+  cookiesPath: string;
+}
+
+export interface ToolCheckResult {
+  yt_dlp_ok: boolean;
+  yt_dlp_version: string;
+  ffmpeg_ok: boolean;
+  ffmpeg_version: string;
+}
+
+export interface LocalCrawlResult {
+  title: string;
+  duration_sec: number;
+  audio_path: string;
+  cover_path: string | null;
+  source_url: string;
+  logs: string[];
+}
+
+export interface SliceSegmentInput {
+  start_sec: number;
+  end_sec: number | null;
+  title: string;
+  original_artist: string;
+}
+
+export interface LocalSliceItemResult {
+  title: string;
+  original_artist: string;
+  duration_sec: number;
+  audio_path: string;
+}
+
+const TOOL_CONFIG_KEY = "hs_admin_tool_config_v1";
+
+export const DEFAULT_TOOL_CONFIG: LocalToolConfig = {
+  ytDlpPath: "D:\\ytdlp\\yt-dlp.exe",
+  ffmpegPath:
+    "D:\\ytdlp\\ffmpeg-master-latest-win64-gpl-shared\\ffmpeg-master-latest-win64-gpl-shared\\bin\\ffmpeg.exe",
+  proxyUrl: "",
+  cookiesPath: "",
+};
+
+export function loadToolConfig(): LocalToolConfig {
+  try {
+    const raw = localStorage.getItem(TOOL_CONFIG_KEY);
+    if (!raw) return DEFAULT_TOOL_CONFIG;
+    return { ...DEFAULT_TOOL_CONFIG, ...(JSON.parse(raw) as Partial<LocalToolConfig>) };
+  } catch {
+    return DEFAULT_TOOL_CONFIG;
+  }
+}
+
+export function saveToolConfig(config: LocalToolConfig): void {
+  localStorage.setItem(TOOL_CONFIG_KEY, JSON.stringify(config));
+}
+
+export function isTauriDesktop(): boolean {
+  return typeof window !== "undefined" && Boolean(window.__TAURI_INTERNALS__?.invoke);
+}
+
+async function invokeTauri<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  if (!window.__TAURI_INTERNALS__?.invoke) {
+    throw new Error("当前为浏览器预览模式，本地 yt-dlp / ffmpeg 采集请在 Tauri 桌面版 .exe 中运行");
+  }
+  return window.__TAURI_INTERNALS__.invoke<T>(cmd, args);
+}
+
+export async function checkLocalTools(config: LocalToolConfig): Promise<ToolCheckResult> {
+  return invokeTauri<ToolCheckResult>("check_local_tools", {
+    ytDlpPath: config.ytDlpPath,
+    ffmpegPath: config.ffmpegPath,
+  });
+}
+
+export async function crawlSingleTrackLocal(
+  config: LocalToolConfig,
+  url: string
+): Promise<LocalCrawlResult> {
+  return invokeTauri<LocalCrawlResult>("crawl_single_track", {
+    ytDlpPath: config.ytDlpPath,
+    ffmpegPath: config.ffmpegPath,
+    proxyUrl: config.proxyUrl || null,
+    cookiesPath: config.cookiesPath || null,
+    url,
+  });
+}
+
+export async function sliceStreamTracksLocal(
+  config: LocalToolConfig,
+  url: string,
+  segments: SliceSegmentInput[]
+): Promise<{ items: LocalSliceItemResult[]; cover_path: string | null; logs: string[] }> {
+  return invokeTauri("slice_stream_tracks", {
+    ytDlpPath: config.ytDlpPath,
+    ffmpegPath: config.ffmpegPath,
+    proxyUrl: config.proxyUrl || null,
+    cookiesPath: config.cookiesPath || null,
+    url,
+    segments,
+  });
+}
+
+export async function readLocalFileAsBlob(path: string, mime: string): Promise<File> {
+  const bytes = await invokeTauri<number[]>("read_local_file_bytes", { path });
+  const filename = path.split(/[\\/]/).pop() ?? "media.bin";
+  return new File([new Uint8Array(bytes)], filename, { type: mime });
+}

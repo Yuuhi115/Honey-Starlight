@@ -1,0 +1,16 @@
+{
+  "name": "honey-starlight-monorepo",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev:player": "npm run dev --workspace=@honey-starlight/player",
+    "dev:admin": "npm run dev --workspace=@honey-starlight/admin",
+    "build:player": "npm run build --workspace=@honey-starlight/player",
+    "build:admin": "npm run build --workspace=@honey-starlight/admin",
+    "build": "npm run build:player && npm run build:admin",
+    "typecheck": "npm run typecheck --workspace=@honey-starlight/shared && npm run typecheck --workspace=@honey-starlight/player && npm run typecheck --workspace=@honey-starlight/admin"
+  }
+}

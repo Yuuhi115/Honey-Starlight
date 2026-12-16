@@ -1,0 +1,199 @@
+import React, { useEffect, useState } from "react";
+import {
+  EmptyState,
+  HoneyStarLoader,
+  type AlbumSummary,
+  type PaginatedResponse,
+  type TrackSummary,
+} from "@honey-starlight/shared";
+import { Disc3, Play, RefreshCw, Shuffle } from "lucide-react";
+import { TrackRow } from "../components/TrackRow";
+import { useAuth } from "../state/AuthContext";
+import { usePlayer } from "../state/PlayerContext";
+
+interface HomePageProps {
+  onOpenAlbum: (albumId: string) => void;
+  onAddToPlaylist: (track: TrackSummary) => void;
+}
+
+export const HomePage: React.FC<HomePageProps> = ({ onOpenAlbum, onAddToPlaylist }) => {
+  const { api } = useAuth();
+  const { playTrack } = usePlayer();
+  const [latestTracks, setLatestTracks] = useState<TrackSummary[]>([]);
+  const [albums, setAlbums] = useState<AlbumSummary[]>([]);
+  const [recentTracks, setRecentTracks] = useState<TrackSummary[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadData = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [tracksRes, albumsRes, recentRes] = await Promise.all([
+        api.get<PaginatedResponse<TrackSummary>>("/api/v1/tracks?page=1&page_size=12&sort=newest"),
+        api.get<{ items: AlbumSummary[]; total: number }>("/api/v1/albums"),
+        api.get<{ items: TrackSummary[] } | TrackSummary[]>("/api/v1/history/plays?limit=10").catch(() => []),
+      ]);
+      setLatestTracks(tracksRes.items);
+      setAlbums(albumsRes.items.slice(0, 6));
+      setRecentTracks(Array.isArray(recentRes) ? recentRes : recentRes.items ?? []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "加载首页数据失败");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadData();
+  }, []);
+
+  const handleRandomMidnight = () => {
+    if (latestTracks.length === 0) return;
+    const shuffled = [...latestTracks].sort(() => Math.random() - 0.5);
+    void playTrack(shuffled[0], shuffled);
+  };
+
+  if (loading) {
+    return (
+      <div className="flex h-full items-center justify-center">
+        <HoneyStarLoader label="正在点亮深夜星光..." />
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <EmptyState
+        title="首页加载失败"
+        description={error}
+        action={
+          <button
+            type="button"
+            onClick={() => void loadData()}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent-honey)] px-4 py-2 text-xs font-semibold text-[#0b1020]"
+          >
+            <RefreshCw size={13} /> 重试
+          </button>
+        }
+      />
+    );
+  }
+
+  return (
+    <div className="space-y-8 pb-6">
+      <section className="relative overflow-hidden rounded-3xl border border-[var(--border-subtle)] bg-gradient-to-br from-[#162044] via-[#121933] to-[#2a1f2d] p-7 shadow-xl">
+        <div className="pointer-events-none absolute -right-12 -top-12 h-56 w-56 rounded-full bg-[var(--accent-honey)]/20 blur-3xl" />
+        <div className="relative z-10 max-w-xl">
+          <span className="inline-block rounded-full bg-[var(--accent-honey-soft)] px-3 py-1 text-[11px] font-medium text-[var(--accent-honey)]">
+            Honey &amp; Starlight · HACHI
+          </span>
+          <h1 className="mt-3 text-2xl font-bold tracking-wide text-[#f4f6fb]">
+            Midnight Singing Stream
+          </h1>
+          <p className="mt-2 text-xs leading-relaxed text-[#c6d0eb]">
+            在深夜星光与暖琥珀蜂蜜旋律里慢慢听歌。全部曲库支持本地离线缓存与无损进度拖拽。
+          </p>
+          <div className="mt-5 flex flex-wrap gap-3">
+            <button
+              type="button"
+              disabled={latestTracks.length === 0}
+              onClick={handleRandomMidnight}
+              className="inline-flex items-center gap-2 rounded-xl bg-[var(--accent-honey)] px-4 py-2 text-xs font-semibold text-[#0b1020] transition hover:bg-[var(--accent-honey-hover)] disabled:opacity-40"
+            >
+              <Shuffle size={14} /> 随机漫游深夜歌单
+            </button>
+            {latestTracks[0] && (
+              <button
+                type="button"
+                onClick={() => void playTrack(latestTracks[0], latestTracks)}
+                className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-2 text-xs font-medium text-white transition hover:border-[var(--accent-honey)]"
+              >
+                <Play size={14} /> 播放最新上架
+              </button>
+            )}
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="text-base font-semibold text-[var(--text-primary)]">最新上架曲目</h2>
+          <span className="text-xs text-[var(--text-secondary)]">共 {latestTracks.length} 首</span>
+        </div>
+        {latestTracks.length === 0 ? (
+          <EmptyState title="曲库暂时为空" description="请先在管理员端（Honey & Starlight Studio）采集或上传并上架歌曲。" />
+        ) : (
+          <div className="space-y-1">
+            {latestTracks.map((track, idx) => (
+              <TrackRow
+                key={track.id}
+                track={track}
+                index={idx}
+                queueContext={latestTracks}
+                onAddToPlaylist={onAddToPlaylist}
+                onFavoriteChanged={(id, fav) =>
+                  setLatestTracks((prev) =>
+                    prev.map((item) => (item.id === id ? { ...item, is_favorited: fav } : item))
+                  )
+                }
+              />
+            ))}
+          </div>
+        )}
+      </section>
+
+      {albums.length > 0 && (
+        <section>
+          <h2 className="mb-3 text-base font-semibold text-[var(--text-primary)]">精选专辑</h2>
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-6">
+            {albums.map((album) => {
+              const cover = api.resolveAssetUrl(album.cover_thumb_url);
+              return (
+                <button
+                  key={album.id}
+                  type="button"
+                  onClick={() => onOpenAlbum(album.id)}
+                  className="hs-glass group flex flex-col overflow-hidden rounded-2xl p-2.5 text-left transition hover:-translate-y-0.5 hover:border-[var(--accent-honey)]/50"
+                >
+                  <div className="aspect-square w-full overflow-hidden rounded-xl bg-[var(--bg-elevated)]">
+                    {cover ? (
+                      <img src={cover} alt={album.title} className="h-full w-full object-cover transition group-hover:scale-105" />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center text-[var(--text-secondary)]">
+                        <Disc3 size={28} />
+                      </div>
+                    )}
+                  </div>
+                  <p className="mt-2.5 truncate text-xs font-medium text-[var(--text-primary)]">
+                    {album.title}
+                  </p>
+                  <p className="truncate text-[11px] text-[var(--text-secondary)]">
+                    {album.release_date ?? "未知日期"} · {album.track_count} 首
+                  </p>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {recentTracks.length > 0 && (
+        <section>
+          <h2 className="mb-3 text-base font-semibold text-[var(--text-primary)]">最近播放</h2>
+          <div className="space-y-1">
+            {recentTracks.map((track, idx) => (
+              <TrackRow
+                key={`${track.id}-${idx}`}
+                track={track}
+                index={idx}
+                queueContext={recentTracks}
+                onAddToPlaylist={onAddToPlaylist}
+              />
+            ))}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+};

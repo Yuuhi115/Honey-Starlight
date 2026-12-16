@@ -1,0 +1,162 @@
+export type UserRole = "user" | "admin";
+export type UserStatus = "active" | "banned";
+export type ReleaseType = "album" | "ep" | "single" | "cover" | "live" | "stream_cut";
+export type TrackCategory = "original" | "cover" | "live" | "collab";
+export type VocalType = "solo" | "duet" | "chorus";
+export type TrackStatus = "draft" | "published";
+export type AliasLang = "ja" | "romaji" | "zh";
+export type ThemeMode = "dark" | "light" | "system";
+export type MotionLevel = "minimal" | "standard" | "rich";
+export type CachePolicy = "auto" | "manual" | "off";
+
+export interface ApiErrorBody {
+  error: {
+    code: string;
+    message: string;
+    details?: unknown;
+  };
+}
+
+export interface PaginatedResponse<T> {
+  items: T[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface HealthResponse {
+  status: string;
+  app: string;
+  version: string;
+  server_time: string;
+}
+
+export interface UserProfile {
+  id: string;
+  email: string;
+  nickname: string;
+  role: UserRole;
+  status: UserStatus;
+  created_at: string;
+}
+
+export interface AuthResponse {
+  user: UserProfile;
+  access_token: string;
+  refresh_token: string;
+  media_ticket: string;
+}
+
+export interface RefreshResponse {
+  access_token: string;
+  refresh_token: string;
+  media_ticket: string;
+}
+
+export interface TrackAlias {
+  id: string;
+  alias: string;
+  lang: AliasLang;
+}
+
+export interface TrackSummary {
+  id: string;
+  title: string;
+  artist: string;
+  album_id: string | null;
+  album_title: string | null;
+  release_date: string | null;
+  release_type: ReleaseType;
+  category: TrackCategory;
+  vocal: VocalType;
+  original_artist: string | null;
+  duration_sec: number;
+  disc_no: number;
+  track_no: number;
+  audio_mime: string | null;
+  audio_size_bytes: number;
+  audio_sha256: string | null;
+  cover_thumb_url: string | null;
+  cover_full_url: string | null;
+  lyrics_supported: boolean;
+  has_lyrics: boolean;
+  is_favorited: boolean;
+  community_avg_score: number | null;
+  community_rating_count: number;
+  status: TrackStatus;
+  source_url: string | null;
+  notes: string | null;
+  aliases: TrackAlias[];
+  created_at: string;
+  comment_count?: number;
+}
+
+export interface PlayTicketResponse {
+  stream_url: string;
+  expires_at: string;
+  audio_sha256: string | null;
+  audio_size_bytes: number;
+}
+
+export interface AlbumSummary {
+  id: string;
+  title: string;
+  release_date: string | null;
+  release_type: ReleaseType;
+  description: string | null;
+  cover_thumb_url: string | null;
+  cover_full_url: string | null;
+  track_count: number;
+  created_at?: string;
+}
+
+export interface AlbumDetailResponse {
+  album: AlbumSummary;
+  tracks: TrackSummary[];
+  comment_count: number;
+}
+
+export interface OriginalArtistItem {
+  name: string;
+  track_count: number;
+}
+
+export interface SearchResponse {
+  tracks: TrackSummary[];
+  albums: AlbumSummary[];
+  original_artists: OriginalArtistItem[];
+}
+
+export interface PlaylistSummary {
+  id: string;
+  name: string;
+  description: string | null;
+  track_count?: number;
+  created_at: string;
+  updated_at?: string;
+}
+
+export interface PlaylistDetail extends PlaylistSummary {
+  tracks: TrackSummary[];
+}
+
+export interface InviteCodeItem {
+  id: string;
+  code: string;
+  max_uses: number;
+  used_count: number;
+  expires_at: string | null;
+  is_active: boolean;
+  note: string | null;
+  created_at: string;
+}
+
+export interface SystemStatsResponse {
+  track_count: number;
+  published_track_count: number;
+  draft_track_count: number;
+  album_count: number;
+  user_count: number;
+  audio_bytes: number;
+  image_bytes: number;
+}
