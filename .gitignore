@@ -1,0 +1,34 @@
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Python / Backend
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.db
+*.sqlite3
+backend/.env
+backend/storage/
+deploy/.env
+
+# Node / Frontend / Tauri
+node_modules/
+dist/
+build/
+.vite/
+frontend/**/target/
+frontend/**/gen/
+*.log
+npm-debug.log*
+
+# Local secrets / cookies / scratch
+cookies.txt
+*.local
