@@ -33,4 +33,5 @@ npm-debug.log*
 cookies.txt
 *.local
 release/
+deploy_tar_gz/
 hachi-*-deploy.tar.gz

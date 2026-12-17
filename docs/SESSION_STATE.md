@@ -11,9 +11,10 @@
   - 用户端桌面 App（`v0.2.0`）：`frontend/apps/player/`（新增 `src/state/RemoteThemeContext.tsx`、`src/components/SyncedLyricsPanel.tsx`，接入深/浅远程背景图、Hero 主视觉、动态强调色与全屏同步双语/罗马音歌词）
   - 管理员端桌面 App（`v0.2.0`）：`frontend/apps/admin/`（新增 `src/pages/LyricsPage.tsx`、`src/pages/ThemeConfigPage.tsx`、`src/components/LyricsSearchModal.tsx`、`LyricsAudioBar.tsx`、`LyricsPreviewPane.tsx`、`src/lib/localLyricsSearch.ts` 及 Rust 命令 `fetch_youtube_subtitles` / `local_http_get`）
 - 本机正式打包产物（`release/`，已 `.gitignore`）：
-  - `release\Honey & Starlight.exe`（`v0.2.0`，8.91 MB）
-  - `release\Honey & Starlight_v0.2.0_Setup.exe`（`v0.2.0` 中文 NSIS 安装包，2.00 MB）
-  - `release\Honey & Starlight Studio.exe`（`v0.2.0`，8.57 MB）
+  - `release\Honey & Starlight.exe`（`v0.2.1`）
+  - `release\Honey & Starlight_v0.2.1_Setup.exe`（`v0.2.1` 中文 NSIS 安装包）
+  - `release\Honey & Starlight Studio.exe`（`v0.2.1`）
+- 云端部署增量包目录（`deploy_tar_gz/`，已 `.gitignore`）：后续所有云端部署 `.tar.gz` 包统一归档至此目录（当前含 `hachi-m1-deploy.tar.gz`、`hachi-m2-deploy.tar.gz`、`hachi-m2.1-deploy.tar.gz`）。
 - 后端与部署（Codex 负责）：
   - 增量迁移：`backend/alembic/versions/0002_m2_lyrics_and_theme.py`（无损新增 `track_lyrics` 与 `client_theme_config`）
   - 后端模块：`backend/app/lyrics.py`、`lyric_lookup.py`、`theme.py`（及更新 `models.py`/`schemas.py`/`media.py`/`admin.py`/`catalog.py`/`main.py`）
