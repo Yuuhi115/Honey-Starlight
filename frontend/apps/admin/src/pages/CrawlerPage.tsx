@@ -123,9 +123,14 @@ export const CrawlerPage: React.FC = () => {
       setLocalAudioFile(null);
       setLocalCoverFile(null);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "采集上传失败";
+      const msg =
+        err instanceof Error
+          ? err.message
+          : typeof err === "string"
+            ? err
+            : "采集上传失败";
       appendLog(`错误: ${msg}`);
-      notify(msg, "error");
+      notify(msg.slice(0, 140), "error");
     } finally {
       setBusy(false);
     }
@@ -184,9 +189,14 @@ export const CrawlerPage: React.FC = () => {
       appendLog(`批量切片完成，共上传 ${res.items.length} 首草稿曲目`);
       notify(`歌回切片批量上传完成（${res.items.length} 首）`, "success");
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "歌回切片失败";
+      const msg =
+        err instanceof Error
+          ? err.message
+          : typeof err === "string"
+            ? err
+            : "歌回切片失败";
       appendLog(`错误: ${msg}`);
-      notify(msg, "error");
+      notify(msg.slice(0, 140), "error");
     } finally {
       setBusy(false);
     }

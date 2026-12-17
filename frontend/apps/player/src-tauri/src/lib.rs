@@ -119,7 +119,7 @@ pub fn run() {
             let show_i = MenuItem::with_id(app, "show", "显示 Honey & Starlight", true, None::<&str>)?;
             let quit_i = MenuItem::with_id(app, "quit", "彻底退出", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show_i, &quit_i])?;
-            let _tray = TrayIconBuilder::new()
+            let mut tray_builder = TrayIconBuilder::new()
                 .menu(&menu)
                 .tooltip("Honey & Starlight")
                 .on_menu_event(|app, event| match event.id.as_ref() {
@@ -147,8 +147,11 @@ pub fn run() {
                             let _ = w.set_focus();
                         }
                     }
-                })
-                .build(app)?;
+                });
+            if let Some(icon) = app.default_window_icon() {
+                tray_builder = tray_builder.icon(icon.clone());
+            }
+            let _tray = tray_builder.build(app)?;
             Ok(())
         })
         .on_window_event(|window, event| {

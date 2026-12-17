@@ -128,6 +128,10 @@ fn crawl_single_track(
     cmd.args([
         "-f",
         "bestaudio/best",
+        "--js-runtimes",
+        "node",
+        "--ffmpeg-location",
+        &ffmpeg_path,
         "--write-info-json",
         "--write-thumbnail",
         "--convert-thumbnails",
@@ -237,6 +241,10 @@ fn slice_stream_tracks(
     cmd.args([
         "-f",
         "bestaudio/best",
+        "--js-runtimes",
+        "node",
+        "--ffmpeg-location",
+        &ffmpeg_path,
         "--write-thumbnail",
         "--convert-thumbnails",
         "jpg",

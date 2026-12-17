@@ -32,3 +32,5 @@ npm-debug.log*
 # Local secrets / cookies / scratch
 cookies.txt
 *.local
+release/
+hachi-m1-deploy.tar.gz
