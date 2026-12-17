@@ -345,8 +345,9 @@
 - `DELETE /api/v1/admin/tracks/{track_id}`：删除曲目并清理服务器磁盘上的关联音频与专属封面文件 → `204`。
 - `PUT /api/v1/admin/tracks/{track_id}/aliases`：`{ "aliases": [{ "alias": "...", "lang": "ja" | "romaji" | "zh" }] }`（全量替换该曲目别名）。
 - `POST /api/v1/admin/tracks/{track_id}/audio`（`multipart/form-data`）：
-  - 字段：`file`（`.m4a/.mp3/.opus/.ogg/.flac/.wav`，≤ 100MB），可选 `duration_sec`。
+  - 字段：`file`（`.m4a/.mp3/.opus/.ogg/.flac/.wav`，≤ 500MB，兼容长达 5 小时以上整场歌回 M4A 192kbps），可选 `duration_sec`。
   - 服务端落盘至 `/app/storage/audio/{track_id}.{ext}`，计算 `sha256`、`size_bytes`，记录 `audio_mime` 与时长，返回更新后 `TrackSummary`。
+  - *部署侧要求*：`deploy/nginx.conf` 对应放宽 `client_max_body_size 520m` 与长文件上传超时（`client_body_timeout` / `proxy_read_timeout` / `proxy_send_timeout` ≥ `600s`），并在 `@upload_too_large` 413 响应中补齐 CORS 头（避免桌面端 WebView 将 413 误判为网络断连）。
 - `POST /api/v1/admin/tracks/{track_id}/cover`（`multipart/form-data`）：上传单曲封面，自动生成缩略 WebP + 高清 JPG，返回更新后 `TrackSummary`。
 
 ### 8.2 专辑管理

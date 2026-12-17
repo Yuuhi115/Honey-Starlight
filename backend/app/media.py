@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from threading import BoundedSemaphore
+from typing import BinaryIO
 from urllib.parse import quote
 from uuid import UUID, uuid4
 
@@ -30,7 +31,8 @@ from .security import decode_token, encode_token
 router = APIRouter(tags=["media"])
 
 MIB = 1024 * 1024
-AUDIO_LIMIT = 100 * MIB
+AUDIO_LIMIT = 500 * MIB
+AUDIO_TOO_LARGE = "音频超出 500 MB 限制"
 COVER_LIMIT = 10 * MIB
 CHUNK = 256 * 1024
 AUDIO_TYPES = {
@@ -63,9 +65,36 @@ class MultipartTooLarge(MultiPartException):
     pass
 
 
+class AudioFormParser(MultiPartParser):
+    """Stream the single file part into the caller's request-scoped staging file."""
+
+    def __init__(self, headers, stream, target: BinaryIO, limit: int):
+        super().__init__(headers, stream, max_files=1, max_fields=4)
+        self.target = target
+        self.limit = limit
+        self.file_bytes = 0
+
+    def on_headers_finished(self):
+        super().on_headers_finished()
+        upload = self._current_part.file
+        if upload is not None:
+            # Swap out Starlette's empty spool before any bytes roll over to /tmp.
+            upload.file.close()
+            upload.file = self.target
+
+    def on_part_data(self, data: bytes, start: int, end: int):
+        if self._current_part.file is not None:
+            self.file_bytes += end - start
+            if self.file_bytes > self.limit:
+                raise MultipartTooLarge(AUDIO_TOO_LARGE)
+        super().on_part_data(data, start, end)
+
+
 @asynccontextmanager
-async def uploaded_form(request: Request, limit: int):
+async def uploaded_form(request: Request, limit: int, *, audio_target: BinaryIO | None = None):
+    # Reserve space for multipart framing and text fields in addition to the file limit.
     body_limit = limit + MIB
+    too_large = AUDIO_TOO_LARGE if audio_target is not None else "上传文件超出大小限制"
 
     async def bounded_stream():
         size = 0
@@ -73,7 +102,8 @@ async def uploaded_form(request: Request, limit: int):
             size += len(chunk)
             if size > body_limit:
                 raise MultipartTooLarge("Upload body too large")
-            yield chunk
+            for offset in range(0, len(chunk), CHUNK):
+                yield chunk[offset:offset + CHUNK]
 
     content_type = request.headers.get("content-type", "").partition(";")[0].lower()
     if content_type != "multipart/form-data":
@@ -83,11 +113,15 @@ async def uploaded_form(request: Request, limit: int):
     except ValueError as exc:
         raise APIError(400, "Content-Length 格式无效") from exc
     if content_length > body_limit:
-        raise APIError(413, "上传文件超出大小限制")
+        raise APIError(413, too_large)
     try:
-        form = await MultiPartParser(request.headers, bounded_stream(), max_files=1, max_fields=4).parse()
+        if audio_target is not None:
+            parser = AudioFormParser(request.headers, bounded_stream(), audio_target, limit)
+        else:
+            parser = MultiPartParser(request.headers, bounded_stream(), max_files=1, max_fields=4)
+        form = await parser.parse()
     except MultipartTooLarge as exc:
-        raise APIError(413, "上传文件超出大小限制") from exc
+        raise APIError(413, too_large) from exc
     except (MultiPartException, FormParserError) as exc:
         raise APIError(400, "上传表单格式无效") from exc
     try:
@@ -95,28 +129,27 @@ async def uploaded_form(request: Request, limit: int):
         if not isinstance(file, UploadFile) or not file.filename:
             raise APIError(400, "缺少 file 文件字段")
         if file.size is not None and file.size > limit:
-            raise APIError(413, "上传文件超出大小限制")
+            raise APIError(413, too_large)
         yield file, form
     finally:
         await form.close()
 
 
-def save_audio(file: UploadFile, stage: Path, duration_sec: int | None):
-    extension = Path(file.filename).suffix.lower()
+def save_audio(incoming: Path, filename: str, duration_sec: int | None):
+    extension = Path(filename).suffix.lower()
     if extension not in AUDIO_TYPES:
         raise APIError(400, "不支持的音频扩展名")
-    digest = hashlib.sha256()
-    size = 0
-    path = stage / f"audio{extension}"
-    with path.open("wb") as output:
-        while chunk := file.file.read(CHUNK):
-            size += len(chunk)
-            if size > AUDIO_LIMIT:
-                raise APIError(413, "音频超出 100 MB 限制")
-            digest.update(chunk)
-            output.write(chunk)
+    size = incoming.stat().st_size
+    if size > AUDIO_LIMIT:
+        raise APIError(413, AUDIO_TOO_LARGE)
     if not size:
         raise APIError(400, "音频文件为空")
+    path = incoming.with_suffix(extension)
+    incoming.replace(path)
+    digest = hashlib.sha256()
+    with path.open("rb") as source:
+        while chunk := source.read(CHUNK):
+            digest.update(chunk)
     if duration_sec is None:
         duration_sec = audio_duration(path)
     return path, {

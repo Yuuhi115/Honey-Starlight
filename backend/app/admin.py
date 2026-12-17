@@ -146,15 +146,17 @@ def attach_audio(db, admin, settings, track_id, stage, staged, metadata):
 
 @router.post("/tracks/{track_id}/audio", openapi_extra=upload_schema(audio=True))
 async def upload_audio(track_id: UUID, request: Request, db: DB, admin: Admin, settings: AppSettings):
-    async with uploaded_form(request, AUDIO_LIMIT) as (file, form):
-        try:
-            duration = TypeAdapter(Duration | None).validate_python(form.get("duration_sec"))
-        except ValidationError as exc:
-            raise APIError(400, "duration_sec 必须为非负整数") from exc
-        with media_stage(settings) as directory:
-            stage = Path(directory)
-            staged, metadata = await run_in_threadpool(save_audio, file, stage, duration)
-            return await run_in_threadpool(attach_audio, db, admin, settings, track_id, stage, staged, metadata)
+    with media_stage(settings) as directory:
+        stage = Path(directory)
+        incoming = stage / "audio.part"
+        with incoming.open("w+b") as target:
+            async with uploaded_form(request, AUDIO_LIMIT, audio_target=target) as (file, form):
+                try:
+                    duration = TypeAdapter(Duration | None).validate_python(form.get("duration_sec"))
+                except ValidationError as exc:
+                    raise APIError(400, "duration_sec 必须为非负整数") from exc
+        staged, metadata = await run_in_threadpool(save_audio, incoming, file.filename, duration)
+        return await run_in_threadpool(attach_audio, db, admin, settings, track_id, stage, staged, metadata)
 
 
 def attach_cover(db, admin, settings, item_id, stage, thumb, full, *, album=False):

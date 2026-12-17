@@ -1,9 +1,15 @@
 import hashlib
+import json
+import re
+from pathlib import Path
 from uuid import UUID
 
 import pytest
 from PIL import Image
+from starlette.datastructures import UploadFile
 
+from app import media
+from app.config import BACKEND
 from app.security import encode_token
 from conftest import API, add_album, add_track, expect_error, headers
 
@@ -97,6 +103,76 @@ def test_upload_failures_preserve_existing_audio(monkeypatch, client, settings, 
     path = settings.storage_root / "audio" / f"{track['id']}.wav"
     assert path.read_bytes() == audio
     expect_error(upload_cover(client, admin, f"tracks/{track['id']}", b"fake PNG"), 400, "VALIDATION_ERROR")
+
+
+@pytest.mark.parametrize("origin", ["tauri://localhost", "http://tauri.localhost"])
+def test_audio_declared_oversize_returns_readable_413(client, admin, settings, origin):
+    assert media.AUDIO_LIMIT == 500 * 1024 * 1024
+    track = add_track(client, admin)
+    response = client.post(f"{API}/admin/tracks/{track['id']}/audio", headers={
+        **headers(admin), "Origin": origin, "Content-Type": "multipart/form-data; boundary=sample",
+        "Content-Length": str(media.AUDIO_LIMIT + media.MIB + 1),
+    })
+    error = expect_error(response, 413, "PAYLOAD_TOO_LARGE")
+    assert error["message"] == "音频超出 500 MB 限制"
+    assert response.headers["access-control-allow-origin"] == origin
+    assert not list((settings.storage_root / ".staging").iterdir())
+
+
+def test_audio_streams_into_media_volume_at_limit(monkeypatch, client, admin, settings):
+    track = add_track(client, admin)
+    sample = b"a" * (media.MIB + 17)
+    monkeypatch.setattr("app.admin.AUDIO_LIMIT", len(sample))
+    writes = []
+    original_write = UploadFile.write
+
+    async def check_write(upload, data):
+        path = Path(upload.file.name)
+        assert path.parent.parent == settings.storage_root / ".staging"
+        assert len(data) <= media.CHUNK
+        writes.append(len(data))
+        await original_write(upload, data)
+
+    monkeypatch.setattr(UploadFile, "write", check_write)
+    response = upload_audio(client, admin, track, sample, "show.m4a", {"duration_sec": "18000"})
+    assert response.status_code == 200, response.text
+    assert len(writes) > 1 and sum(writes) == len(sample)
+    assert response.json()["audio_size_bytes"] == len(sample)
+    assert response.json()["audio_sha256"] == hashlib.sha256(sample).hexdigest()
+    assert response.json()["audio_mime"] == "audio/mp4"
+    assert response.json()["duration_sec"] == 18000
+
+    # Exceed the file limit by one byte without declaring a Content-Length.
+    chunks = iter([
+        b'--part\r\nContent-Disposition: form-data; name="file"; filename="show.m4a"\r\n\r\n',
+        b"b" * (len(sample) + 1), b"\r\n--part--\r\n",
+    ])
+    response = client.post(f"{API}/admin/tracks/{track['id']}/audio", content=chunks, headers={
+        **headers(admin), "Content-Type": "multipart/form-data; boundary=part",
+    })
+    assert "content-length" not in response.request.headers
+    error = expect_error(response, 413, "PAYLOAD_TOO_LARGE")
+    assert error["message"] == "音频超出 500 MB 限制"
+    assert (settings.storage_root / "audio" / f"{track['id']}.m4a").read_bytes() == sample
+    assert not list((settings.storage_root / ".staging").iterdir())
+
+
+def test_nginx_long_audio_limits_and_cors():
+    config = (BACKEND.parent / "deploy" / "nginx.conf").read_text(encoding="utf-8")
+    assert "client_max_body_size 520m;" in config
+    assert "proxy_request_buffering off;" in config
+    for directive in ("client_body_timeout", "send_timeout", "proxy_read_timeout", "proxy_send_timeout"):
+        assert re.search(rf"(?m)^\s*{directive}\s+600s;", config)
+    assert "error_page 413 = @upload_too_large;" in config
+    assert 'map $http_origin $upload_origin' in config
+    for origin in ("tauri://localhost", "http://tauri.localhost"):
+        assert f'"{origin}" $http_origin;' in config
+    handler = config.split("location @upload_too_large {", 1)[1].split("\n        }", 1)[0]
+    assert "add_header Access-Control-Allow-Origin $upload_origin always;" in handler
+    assert 'add_header Access-Control-Allow-Credentials "true" always;' in handler
+    assert 'add_header Vary "Origin" always;' in handler
+    payload = re.search(r"return 413 '([^']+)';", handler)
+    assert payload and json.loads(payload.group(1))["error"]["code"] == "PAYLOAD_TOO_LARGE"
 
 
 def playable(client, admin, user, audio):

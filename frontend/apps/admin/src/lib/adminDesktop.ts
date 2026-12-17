@@ -116,9 +116,10 @@ export async function sliceStreamTracksLocal(
 }
 
 export async function readLocalFileAsBlob(path: string, mime: string): Promise<File> {
-  const bytes = await invokeTauri<number[]>("read_local_file_bytes", { path });
+  const data = await invokeTauri<ArrayBuffer | number[]>("read_local_file_bytes", { path });
   const filename = path.split(/[\\/]/).pop() ?? "media.bin";
-  return new File([new Uint8Array(bytes)], filename, { type: mime });
+  const view = data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array(data);
+  return new File([view], filename, { type: mime });
 }
 
 export interface SubtitleFileResult {

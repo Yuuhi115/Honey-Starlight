@@ -331,8 +331,9 @@ fn slice_stream_tracks(
 }
 
 #[tauri::command]
-fn read_local_file_bytes(path: String) -> Result<Vec<u8>, String> {
-    fs::read(&path).map_err(|e| format!("读取本地文件失败: {e}"))
+fn read_local_file_bytes(path: String) -> Result<tauri::ipc::Response, String> {
+    let bytes = fs::read(&path).map_err(|e| format!("读取本地文件失败: {e}"))?;
+    Ok(tauri::ipc::Response::new(bytes))
 }
 
 #[derive(Serialize)]

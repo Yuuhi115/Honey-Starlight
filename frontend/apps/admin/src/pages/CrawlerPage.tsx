@@ -89,13 +89,26 @@ export const CrawlerPage: React.FC = () => {
         throw new Error("请填写 YouTube/B站链接（桌面端采集）或直接选择本地音频文件");
       }
 
+      const maxAudioBytes = 500 * 1024 * 1024;
+      const audioSizeMb = (audioToUpload.size / (1024 * 1024)).toFixed(1);
+      if (audioToUpload.size > maxAudioBytes) {
+        throw new Error(
+          `音频体积 ${audioSizeMb} MB 超过单文件 500 MB 上限，建议改用「歌回批量切片」按单曲拆分上传`
+        );
+      }
+
       title = title || audioToUpload.name.replace(/\.[^.]+$/, "");
       appendLog(`正在云端创建曲目记录「${title}」...`);
       const created = await api.post<TrackSummary>("/api/v1/admin/tracks", {
         title,
         artist: "HACHI",
         category: singleCategory,
-        release_type: singleCategory === "cover" ? "cover" : "single",
+        release_type:
+          singleCategory === "cover"
+            ? "cover"
+            : singleCategory === "live"
+              ? "live"
+              : "single",
         vocal: "solo",
         original_artist: singleOriginalArtist.trim() || null,
         duration_sec: Math.round(durationSec),
@@ -103,11 +116,17 @@ export const CrawlerPage: React.FC = () => {
         source_url: singleUrl.trim() || null,
       });
 
-      appendLog("正在上传转码后的音频到阿里云后端...");
+      appendLog(`正在上传转码后的音频到阿里云后端（${audioSizeMb} MB）...`);
       const audioFd = new FormData();
       audioFd.append("file", audioToUpload);
       if (durationSec > 0) audioFd.append("duration_sec", String(Math.round(durationSec)));
-      await api.post(`/api/v1/admin/tracks/${created.id}/audio`, audioFd);
+      try {
+        await api.post(`/api/v1/admin/tracks/${created.id}/audio`, audioFd);
+      } catch (uploadErr) {
+        await api.delete(`/api/v1/admin/tracks/${created.id}`).catch(() => undefined);
+        appendLog("音频上传失败，已自动清理未绑定音频的空曲目记录");
+        throw uploadErr;
+      }
 
       if (coverToUpload) {
         appendLog("正在上传封面并生成缩略图/高清图...");
@@ -179,7 +198,13 @@ export const CrawlerPage: React.FC = () => {
         const fd = new FormData();
         fd.append("file", audioBlob);
         fd.append("duration_sec", String(Math.round(item.duration_sec)));
-        await api.post(`/api/v1/admin/tracks/${created.id}/audio`, fd);
+        try {
+          await api.post(`/api/v1/admin/tracks/${created.id}/audio`, fd);
+        } catch (uploadErr) {
+          await api.delete(`/api/v1/admin/tracks/${created.id}`).catch(() => undefined);
+          appendLog(`切片「${item.title}」音频上传失败，已自动清理空曲目记录`);
+          throw uploadErr;
+        }
         if (coverBlob) {
           const cfd = new FormData();
           cfd.append("file", coverBlob);
