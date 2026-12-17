@@ -165,6 +165,80 @@ export class ApiClient {
     return this.request<T>(path, { method: "DELETE" });
   }
 
+  async uploadWithProgress<T>(
+    path: string,
+    formData: FormData,
+    onProgress?: (loaded: number, total: number, percent: number) => void,
+    _retried = false
+  ): Promise<T> {
+    const url = `${this.baseUrl}${path.startsWith("/") ? path : `/${path}`}`;
+    const { accessToken } = this.hooks.getTokens();
+
+    const result = await new Promise<{ status: number; bodyText: string; contentType: string }>(
+      (resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open("POST", url, true);
+        if (accessToken) {
+          xhr.setRequestHeader("Authorization", `Bearer ${accessToken}`);
+        }
+        xhr.upload.onprogress = (ev) => {
+          if (ev.lengthComputable && ev.total > 0) {
+            const pct = Math.min(100, Math.round((ev.loaded / ev.total) * 100));
+            onProgress?.(ev.loaded, ev.total, pct);
+          }
+        };
+        xhr.onload = () => {
+          resolve({
+            status: xhr.status,
+            bodyText: xhr.responseText ?? "",
+            contentType: xhr.getResponseHeader("content-type") ?? "",
+          });
+        };
+        xhr.onerror = () => {
+          reject(
+            new ApiClientError(0, "NETWORK_ERROR", "无法连接到服务器，请检查服务器地址或网络状态")
+          );
+        };
+        xhr.ontimeout = () => {
+          reject(new ApiClientError(0, "UPLOAD_TIMEOUT", "上传超时，请检查上行网络或稍后重试"));
+        };
+        xhr.send(formData);
+      }
+    );
+
+    if (result.status === 401 && !_retried) {
+      const refreshed = await this.tryRefresh();
+      if (refreshed) {
+        return this.uploadWithProgress<T>(path, formData, onProgress, true);
+      }
+      this.hooks.onAuthFailure();
+    }
+
+    if (result.status === 204) {
+      return undefined as T;
+    }
+
+    const isJson = result.contentType.includes("application/json");
+    let payload: unknown = result.bodyText;
+    if (isJson) {
+      try {
+        payload = JSON.parse(result.bodyText);
+      } catch {
+        payload = null;
+      }
+    }
+
+    if (result.status < 200 || result.status >= 300) {
+      const errBody = payload as ApiErrorBody | null;
+      const code = errBody?.error?.code ?? `HTTP_${result.status}`;
+      const message = errBody?.error?.message ?? `请求失败 (${result.status})`;
+      throw new ApiClientError(result.status, code, message, errBody?.error?.details);
+    }
+
+    onProgress?.(1, 1, 100);
+    return payload as T;
+  }
+
   private async tryRefresh(): Promise<RefreshResponse | null> {
     const { refreshToken } = this.hooks.getTokens();
     if (!refreshToken) return null;

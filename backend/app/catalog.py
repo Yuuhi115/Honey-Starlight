@@ -8,7 +8,7 @@ from sqlalchemy.orm import lazyload, selectinload
 from .dependencies import CurrentUser, DB
 from .errors import APIError
 from .media import asset_url
-from .models import Album, Favorite, Track, TrackAlias, utc_timestamp
+from .models import Album, Comment, Favorite, Track, TrackAlias, User, UserTierEntry, utc_timestamp
 from .schemas import Category, Page, PageSize, QueryText, ReleaseType, Vocal
 
 router = APIRouter(tags=["library"])
@@ -40,7 +40,25 @@ def cover_urls(item):
     }
 
 
-def track_summary(track: Track, favorited: bool):
+def active_ratings(*columns):
+    return (select(*columns).select_from(UserTierEntry)
+            .join(User, User.id == UserTierEntry.user_id)
+            .join(Track, Track.id == UserTierEntry.track_id)
+            .where(User.status == "active", Track.status == "published"))
+
+
+def rating_totals():
+    # Average whole hundredths so SQLite floating-point storage cannot skew half-cent ties.
+    hundredths = func.round(UserTierEntry.normalized_score * 100, 0)
+    average = func.round(func.avg(hundredths), 0) / 100.0
+    return active_ratings(
+        UserTierEntry.track_id,
+        average.label("avg_score"),
+        func.count().label("rating_count"),
+    ).group_by(UserTierEntry.track_id)
+
+
+def track_summary(track: Track, favorited: bool, ratings, comment_count: int):
     return {
         "id": track.id,
         "title": track.title,
@@ -62,8 +80,9 @@ def track_summary(track: Track, favorited: bool):
         "lyrics_supported": track.lyrics_supported,
         "has_lyrics": track.has_lyrics and track.lyrics_supported,
         "is_favorited": favorited,
-        "community_avg_score": None,
-        "community_rating_count": 0,
+        "community_avg_score": ratings[0],
+        "community_rating_count": ratings[1],
+        "comment_count": comment_count,
         "status": track.status,
         "source_url": track.source_url,
         "notes": track.notes,
@@ -72,13 +91,23 @@ def track_summary(track: Track, favorited: bool):
     }
 
 
-def summarize_tracks(db: DB, tracks, user_id: UUID):
+def summarize_tracks(db: DB, tracks, user_id: UUID, *, ratings=None):
     if not tracks:
         return []
+    ids = [track.id for track in tracks]
     favorites = set(db.scalars(select(Favorite.track_id).where(
-        Favorite.user_id == user_id, Favorite.track_id.in_([track.id for track in tracks])
+        Favorite.user_id == user_id, Favorite.track_id.in_(ids)
     )))
-    return [track_summary(track, track.id in favorites) for track in tracks]
+    comments = dict(db.execute(select(Comment.target_id, func.count()).where(
+        Comment.target_type == "track", Comment.target_id.in_(ids)
+    ).group_by(Comment.target_id)).all())
+    if ratings is None:
+        query = rating_totals().where(UserTierEntry.track_id.in_(ids))
+        ratings = {key: (float(avg), count) for key, avg, count in db.execute(query)}
+    return [
+        track_summary(track, track.id in favorites, ratings.get(track.id, (None, 0)), comments.get(track.id, 0))
+        for track in tracks
+    ]
 
 
 def track_query():
@@ -175,7 +204,7 @@ def tracks(
 @router.get("/tracks/{track_id}")
 def track_detail(track_id: UUID, db: DB, user: CurrentUser):
     track = find_track(db, track_id)
-    return {**summarize_tracks(db, [track], user.id)[0], "comment_count": 0}
+    return summarize_tracks(db, [track], user.id)[0]
 
 
 @router.get("/albums")
@@ -190,7 +219,10 @@ def album_detail(album_id: UUID, db: DB, user: CurrentUser):
     tracks = db.scalars(track_query().where(
         Track.album_id == album_id, Track.status == "published"
     ).order_by(Track.disc_no, Track.track_no.nulls_last(), Track.title, Track.id)).all()
-    return {"album": album, "tracks": summarize_tracks(db, tracks, user.id), "comment_count": 0}
+    count = db.scalar(select(func.count()).select_from(Comment).where(
+        Comment.target_type == "album", Comment.target_id == album_id
+    ))
+    return {"album": album, "tracks": summarize_tracks(db, tracks, user.id), "comment_count": count}
 
 
 @router.get("/original-artists")

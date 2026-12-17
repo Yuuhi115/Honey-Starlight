@@ -11,6 +11,7 @@ import { OriginalArtistsPage } from "./pages/OriginalArtistsPage";
 import { FavoritesPage, PlaylistsPage } from "./pages/PlaylistsPage";
 import { SearchResultsPage } from "./pages/SearchResultsPage";
 import { SettingsPage } from "./pages/SettingsPage";
+import { TierRankingsPage } from "./pages/TierRankingsPage";
 import { AuthProvider, useAuth } from "./state/AuthContext";
 import { PlayerProvider } from "./state/PlayerContext";
 import { RemoteThemeProvider } from "./state/RemoteThemeContext";
@@ -82,6 +83,7 @@ const AuthenticatedApp: React.FC = () => {
           />
         )}
         {route === "artists" && <OriginalArtistsPage onAddToPlaylist={handleOpenPlaylistPicker} />}
+        {route === "rankings" && <TierRankingsPage />}
         {route === "favorites" && <FavoritesPage onAddToPlaylist={handleOpenPlaylistPicker} />}
         {route === "playlists" && <PlaylistsPage />}
         {route === "cache" && <CachePage />}

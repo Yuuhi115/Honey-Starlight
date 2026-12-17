@@ -7,11 +7,11 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from pydantic import TypeAdapter, ValidationError
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select
 
 from .auth import locked_user
 from .catalog import (
-    contains, find_track, get_album_summary, list_albums, paginate, summarize_tracks,
+    active_ratings, contains, find_track, get_album_summary, list_albums, paginate, summarize_tracks,
     track_matches, track_query,
 )
 from .dependencies import Admin, AppSettings, DB, require_admin
@@ -19,7 +19,9 @@ from .errors import APIError
 from .media import (
     AUDIO_LIMIT, COVER_LIMIT, IMAGE_DIRECTORIES, commit_storage, media_stage, save_audio, save_cover, uploaded_form,
 )
-from .models import Album, InviteCode, Track, TrackAlias, User, utc_timestamp, utcnow
+from .models import (
+    Album, Comment, CommentReport, InviteCode, Track, TrackAlias, User, UserTierEntry, utc_timestamp, utcnow,
+)
 from .schemas import (
     AlbumCreate, AlbumUpdate, AliasUpdate, Category, Duration, InviteCreate, Page, PageSize,
     QueryText, StatusUpdate, TrackCreate, TrackUpdate, UserProfile,
@@ -108,6 +110,7 @@ def exclusive_covers(db: DB, item: Album | Track):
 def delete_track(track_id: UUID, db: DB, settings: AppSettings):
     track = find_track(db, track_id, published=False, lock=True)
     removed = [track.audio_path, *exclusive_covers(db, track)]
+    db.execute(delete(Comment).where(Comment.target_type == "track", Comment.target_id == track_id))
     db.delete(track)
     with media_stage(settings) as stage:
         commit_storage(db, settings, Path(stage), {}, removed)
@@ -213,6 +216,7 @@ def update_album(album_id: UUID, body: AlbumUpdate, db: DB):
 def delete_album(album_id: UUID, db: DB, settings: AppSettings):
     album = lock_album(db, album_id)
     removed = exclusive_covers(db, album)
+    db.execute(delete(Comment).where(Comment.target_type == "album", Comment.target_id == album_id))
     db.delete(album)
     with media_stage(settings) as stage:
         commit_storage(db, settings, Path(stage), {}, removed)
@@ -301,7 +305,17 @@ def disk_bytes(directory: Path):
 def system_stats(db: DB, settings: AppSettings):
     counts = dict(db.execute(select(Track.status, func.count()).group_by(Track.status)).all())
     root = settings.storage_root
+    ratings = db.execute(active_ratings(
+        func.count(UserTierEntry.track_id.distinct()).label("rated_track_count"),
+        func.count().label("total_rating_entries"),
+        func.count(UserTierEntry.user_id.distinct()).label("active_rater_count"),
+    )).mappings().one()
     return {
+        **ratings,
+        "comment_count": db.scalar(select(func.count()).select_from(Comment)),
+        "pending_report_count": db.scalar(select(func.count()).select_from(CommentReport).where(
+            CommentReport.status == "pending"
+        )),
         "track_count": sum(counts.values()),
         "draft_track_count": counts.get("draft", 0),
         "published_track_count": counts.get("published", 0),

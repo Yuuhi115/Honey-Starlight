@@ -140,6 +140,19 @@ export async function fetchYouTubeSubtitlesLocal(
   });
 }
 
+export interface CrawlerProgressSnapshot {
+  active: boolean;
+  stage: "idle" | "download" | "transcode" | "done" | "error" | string;
+  percent: number;
+  detail: string;
+  logs: string[];
+}
+
+export async function getCrawlerProgress(): Promise<CrawlerProgressSnapshot | null> {
+  if (!isTauriDesktop()) return null;
+  return invokeTauri<CrawlerProgressSnapshot>("get_crawler_progress");
+}
+
 export async function localHttpGet(
   url: string,
   proxyUrl?: string,

@@ -248,20 +248,46 @@
 ```
 
 ### 用户端接口（均需鉴权，发评接入 Redis 限流）
-- `GET /api/v1/tracks/{track_id}/comments?page=1&page_size=20&sort=latest|hot`：获取单曲评论分页列表（含楼中楼子回复）。
-- `POST /api/v1/tracks/{track_id}/comments`：`{ "content": "纯文字 1~500 字", "parent_id": "uuid-or-null" }` → `201 CommentItem`。
-- `GET /api/v1/albums/{album_id}/comments?page=1&page_size=20&sort=latest|hot`：获取专辑评论分页列表。
+> **二级楼中楼与级联删除规则**：
+> - 所有评论严格纯文字（1~500 字，trim 后非空），禁止图片与 HTML 注入；
+> - 固定**二级楼中楼**：回复主评论时 `parent_id = root.id`、`reply_to_nickname = null`；回复某条子评论时，后端自动归并 `parent_id = child.parent_id`（挂在对应主评论下）并写入 `reply_to_nickname = child.user.nickname`；
+> - 删除主评论时**级联删除**其下全部子回复及关联点赞，关联举报记录将 `comment_id` 置空保留审计痕迹。
+- `GET /api/v1/tracks/{track_id}/comments?page=1&page_size=20&sort=latest|hot`：获取单曲主评论分页列表（每条主评论内附按时间正序排列的 `replies` 子回复数组；`hot` 按 `like_count` 降序、再按 `created_at` 降序）。
+- `POST /api/v1/tracks/{track_id}/comments`：`{ "content": "纯文字 1~500 字", "parent_id": "uuid-or-null" }` → `201 CommentItem`（目标曲目须已上架，或调用者为管理员）。
+- `GET /api/v1/albums/{album_id}/comments?page=1&page_size=20&sort=latest|hot`：获取专辑主评论分页列表（含楼中楼子回复）。
 - `POST /api/v1/albums/{album_id}/comments`：`{ "content": "纯文字 1~500 字", "parent_id": "uuid-or-null" }` → `201 CommentItem`。
-- `POST /api/v1/comments/{comment_id}/like`：点赞 → 返回 `{ "like_count": 6, "liked_by_me": true }`。
-- `DELETE /api/v1/comments/{comment_id}/like`：取消点赞 → 返回 `{ "like_count": 5, "liked_by_me": false }`。
-- `DELETE /api/v1/comments/{comment_id}`：删除评论（仅评论作者本人或管理员可删）→ `204`。
-- `POST /api/v1/comments/{comment_id}/report`：`{ "reason": "垃圾广告/不友善内容" }`（1~200 字）→ `201`。
+- `POST /api/v1/comments/{comment_id}/like`：点赞（幂等）→ 返回 `{ "like_count": 6, "liked_by_me": true }`。
+- `DELETE /api/v1/comments/{comment_id}/like`：取消点赞（幂等）→ 返回 `{ "like_count": 5, "liked_by_me": false }`。
+- `DELETE /api/v1/comments/{comment_id}`：删除评论（仅评论作者本人或管理员可删；删主评论级联删子回复）→ `204`。
+- `POST /api/v1/comments/{comment_id}/report`：`{ "reason": "垃圾广告/不友善内容" }`（1~200 字；同一用户对同一评论已有 `pending` 举报时返回 `409 CONFLICT`）→ `201 { "id", "comment_id", "reason", "status", "created_at" }`。
 
 ### 管理员端评论与举报治理接口（仅管理员）
-- `GET /api/v1/admin/comments?page=1&page_size=20&target_type=track|album&q=`：全站评论检索列表（附带所属曲目/专辑名称）。
-- 管理员点赞、回复（自动带 `user.role == "admin"` 标识）、删除均直接复用上述 `/comments` 接口（回复亦支持调用 `POST /api/v1/tracks/{id}/comments` 或 `POST /api/v1/albums/{id}/comments` 传 `parent_id`）。
-- `GET /api/v1/admin/reports?status=pending|resolved|dismissed&page=1`：举报列表。
-- `PATCH /api/v1/admin/reports/{report_id}`：`{ "status": "resolved" | "dismissed", "delete_comment": true | false }` → 处理举报（可选同步删除被举报评论）。
+- `GET /api/v1/admin/comments?page=1&page_size=20&target_type=track|album&q=`：全站评论（含主评论与子回复，按创建时间倒序）检索列表，返回分页 `AdminCommentItem`（在 `CommentItem` 基础上增加 `target_title: string`，`replies` 为 `[]`）。
+- 管理员点赞、回复（自动带 `user.role == "admin"` 标识）、删除均直接复用上述 `/comments` 接口（回复调用 `POST /api/v1/tracks/{id}/comments` 或 `POST /api/v1/albums/{id}/comments` 传 `parent_id`）。
+- `GET /api/v1/admin/reports?status=pending|resolved|dismissed|all&page=1&page_size=20`：举报列表（默认 `status=pending`），返回分页 `CommentReportItem`：
+  ```json
+  {
+    "id": "uuid",
+    "comment_id": "uuid",
+    "reason": "垃圾广告/不友善内容",
+    "status": "pending",
+    "reporter": { "id": "uuid", "nickname": "举报人", "role": "user" },
+    "comment": {
+      "id": "uuid",
+      "target_type": "track",
+      "target_id": "uuid",
+      "target_title": "曲名或专辑名",
+      "parent_id": null,
+      "content": "被举报评论正文",
+      "user": { "id": "uuid", "nickname": "作者", "role": "user" },
+      "created_at": "2026-12-18T00:00:00Z"
+    },
+    "created_at": "2026-12-18T00:00:00Z",
+    "resolved_at": null,
+    "resolved_by": null
+  }
+  ```
+- `PATCH /api/v1/admin/reports/{report_id}`：`{ "status": "resolved" | "dismissed", "delete_comment": true | false }` → 处理举报（可选同步删除被举报评论，删评后 `comment_id` 与 `comment` 为 `null`），返回更新后的 `CommentReportItem`。
 
 ---
 
@@ -360,4 +386,4 @@
 - `DELETE /api/v1/admin/invites/{invite_id}`：禁用/撤销邀请码 → `204`。
 - `GET /api/v1/admin/users?page=1&q=`：查看注册用户列表。
 - `PATCH /api/v1/admin/users/{user_id}/status`：`{ "status": "active" | "banned" }`（禁止封禁自己；封禁后立即在 Redis 中作废该用户 Refresh Token）。
-- `GET /api/v1/admin/system/stats`：返回曲目总数（草稿/已上架）、专辑数、用户数、音频与图片总磁盘占用（字节），便于随时监控 40GB 云盘余量。
+- `GET /api/v1/admin/system/stats`：返回曲目总数（草稿/已上架）、专辑数、用户数、音频与图片总磁盘占用（字节），并附带 M3 治理统计字段：`comment_count`、`pending_report_count`、`rated_track_count`、`total_rating_entries`、`active_rater_count`。

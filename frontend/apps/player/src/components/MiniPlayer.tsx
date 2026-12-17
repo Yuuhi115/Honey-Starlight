@@ -5,6 +5,7 @@ import {
   Heart,
   ListMusic,
   Maximize2,
+  MessageSquare,
   Music2,
   Pause,
   Play,
@@ -42,6 +43,7 @@ export const MiniPlayer: React.FC = () => {
     setPlaybackRate,
     cyclePlayMode,
     setFullscreenOpen,
+    setFullscreenTab,
     setQueueOpen,
     toggleFavorite,
   } = usePlayer();
@@ -185,6 +187,19 @@ export const MiniPlayer: React.FC = () => {
             className="h-1 w-20 cursor-pointer accent-[var(--accent-honey)]"
           />
         </div>
+
+        <button
+          type="button"
+          disabled={!currentTrack}
+          onClick={() => {
+            setFullscreenTab("comments");
+            setFullscreenOpen(true);
+          }}
+          className="rounded-lg p-1.5 text-[var(--text-secondary)] transition hover:text-[var(--accent-honey)] disabled:opacity-40"
+          title="查看单曲评论"
+        >
+          <MessageSquare size={15} />
+        </button>
 
         <button
           type="button"

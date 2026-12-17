@@ -1,43 +1,45 @@
 # 项目断点状态（SESSION_STATE）
 
-- **最后更新**：2026-12-18 01:32
-- **当前阶段**：`M2.2 长音频上传上限与大文件 IPC 修复完成`（后端音频上限 100MB→500MB + 媒体卷同盘分块落盘；Nginx 520m / 600s / 413 CORS；管理员端 `v0.2.2` Tauri 二进制直传 IPC + 失败自动清理空曲目）
-- **当前状态**：`M2.2 本地全量验收通过（96 passed），已更新管理员端 v0.2.2 与云端更新包 deploy_tar_gz/hachi-m2.2-deploy.tar.gz`
+- **最后更新**：2026-12-18 02:21
+- **当前阶段**：`M3 里程碑全量交付与 v0.3.0 双端打包完成`（单曲/专辑纯文字评论与举报治理 + 3~10 层个人梯度表与 10 分制归一化全站均分榜 + 三档动效打磨 + 管理员端异步后台采集与四阶段实时进度条）
+- **当前状态**：`M3 前后端本地全量验收通过（pytest 114 passed, 0 failed；双端 v0.3.0 正式打包与 deploy_tar_gz/hachi-m3-deploy.tar.gz 就绪）`
 
 ## 1. 关键入口索引（防幻觉精准定位，勿盲扫全仓）
-- 设计文档：[PRD.md](file:///e:/hachi%20player/docs/PRD.md)、[UI_SPEC.md](file:///e:/hachi%20player/docs/UI_SPEC.md)、[API_CONTRACT.md](file:///e:/hachi%20player/docs/API_CONTRACT.md)（已同步 M2 网易云优先/本机直连兜底与深浅双背景契约）
+- 设计文档：[PRD.md](file:///e:/hachi%20player/docs/PRD.md)、[UI_SPEC.md](file:///e:/hachi%20player/docs/UI_SPEC.md)、[API_CONTRACT.md](file:///e:/hachi%20player/docs/API_CONTRACT.md)（已完整锁定 M1/M2/M3 全部契约）
 - 前端 Monorepo（Gemini 负责）：
-  - 共享层：`frontend/packages/shared/`（新增 `LyricLine`、`TrackLyricsResponse`、`LyricsSearchCandidate`、`ClientThemeConfig`、`AssetUploadResponse` 及 `src/utils/lyrics.ts` LRC/VTT/SRT 双语三轨解析器）
-  - 用户端桌面 App（`v0.2.0`）：`frontend/apps/player/`（新增 `src/state/RemoteThemeContext.tsx`、`src/components/SyncedLyricsPanel.tsx`，接入深/浅远程背景图、Hero 主视觉、动态强调色与全屏同步双语/罗马音歌词）
-  - 管理员端桌面 App（`v0.2.0`）：`frontend/apps/admin/`（新增 `src/pages/LyricsPage.tsx`、`src/pages/ThemeConfigPage.tsx`、`src/components/LyricsSearchModal.tsx`、`LyricsAudioBar.tsx`、`LyricsPreviewPane.tsx`、`src/lib/localLyricsSearch.ts` 及 Rust 命令 `fetch_youtube_subtitles` / `local_http_get`）
+  - 共享层：`frontend/packages/shared/`（M3 新增评论/举报/梯度/排行全套类型、`ApiClient.uploadWithProgress` 实时上传进度通道、三档动效 CSS）
+  - 用户端桌面 App（`v0.3.0`）：`frontend/apps/player/`（新增 `CommentsSection.tsx`、`MyTierBoardTab.tsx`、`CommunityRankingsTab.tsx`、`TierRankingsPage.tsx`，接入全屏沉浸页/专辑页纯文字评论与三档氛围光晕）
+  - 管理员端桌面 App（`v0.3.0`）：`frontend/apps/admin/`（Rust `src-tauri/src/crawler.rs` + `lib.rs` 全部异步后台线程 + `CREATE_NO_WINDOW` + `yt-dlp`/`ffmpeg` 实时进度；新增 `CrawlerProgressPanel.tsx`、`CommentsModerationPage.tsx`、`RankingsOverviewPage.tsx` 及总览治理指标）
 - 本机正式打包产物（`release/`，已 `.gitignore`）：
-  - `release\Honey & Starlight.exe`（`v0.2.1`）
-  - `release\Honey & Starlight_v0.2.1_Setup.exe`（`v0.2.1` 中文 NSIS 安装包）
-  - `release\Honey & Starlight Studio.exe`（`v0.2.2`）
-- 云端部署增量包目录（`deploy_tar_gz/`，已 `.gitignore`）：后续所有云端部署 `.tar.gz` 包统一归档至此目录（当前含 `hachi-m1-deploy.tar.gz`、`hachi-m2-deploy.tar.gz`、`hachi-m2.1-deploy.tar.gz`、`hachi-m2.2-deploy.tar.gz`）。
+  - `release\Honey & Starlight.exe`（或 `Honey & Starlight_v0.3.0.exe`）
+  - `release\Honey & Starlight_v0.3.0_Setup.exe`（中文 NSIS 安装包）
+  - `release\Honey & Starlight Studio.exe`（或 `Honey & Starlight Studio_v0.3.0.exe`）
+- 云端部署增量包目录（`deploy_tar_gz/`，已 `.gitignore`）：
+  - `deploy_tar_gz\hachi-m1-deploy.tar.gz`、`hachi-m2-deploy.tar.gz`、`hachi-m2.1-deploy.tar.gz`、`hachi-m2.2-deploy.tar.gz`、`hachi-m3-deploy.tar.gz`
 - 后端与部署（Codex 负责）：
-  - 增量迁移：`0001` → `0002_m2_lyrics_and_theme.py` → `0003_m2_hero_overlay.py`（当前 `head = 0003`，M2.2 无新迁移）
-  - 后端模块：`backend/app/lyrics.py`、`lyric_lookup.py`、`theme.py`、`media.py`（500 MiB 同盘流式落盘 `AudioFormParser`）等
-  - 后端测试：`backend/tests/`（**96 passed, 0 failed**）
-  - 容器部署：`deploy/docker-compose.yml`、`deploy/nginx.conf`（`520m` / `600s` / 413 CORS）与 `deploy/.env.example`
-- **Codex 活跃 `session_id`**：`01a27fdc-a067-7353-aa2f-2217e6322232`（见 `docs/.codex-checkpoint.json`，M3 后端可直接复用续做）
+  - 增量迁移：`0001` → `0002_m2_lyrics_and_theme.py` → `0003_m2_hero_overlay.py` → `0004_m3_comments_and_tiers.py`（当前 `head = 0004`，无损增表，往返迁移验证通过）
+  - 后端模块：M3 新增 `backend/app/comments.py`、`backend/app/rankings.py`，同步更新 `models.py`、`schemas.py`、`catalog.py`、`admin.py`、`main.py`
+  - 后端测试：`backend/tests/`（**114 passed, 0 failed**，含 M1/M2 96 例 + M3 18 例）
+  - 容器部署：`deploy/docker-compose.yml`、`deploy/nginx.conf`（520m / 600s / 413 CORS，无新增依赖）
+- **Codex 活跃 `session_id`**：`01a27fdc-a067-7353-aa2f-2217e6322232`（见 `docs/.codex-checkpoint.json`）
 
-## 2. 已完成且已验收（Verified — 恢复时默认跳过，仅在直接依赖时按需读取）
-- [x] M1 全量交付、阿里云 2C2G 实机上线（`/opt/honey-starlight`，端口 `8000`，空闲 ~128 MiB）及真机端到端验证（Git commit `522b801`）。
-- [x] **M2 后端与部署交付（Codex `session_id: 01a27fdc-a067-7353-aa2f-2217e6322232`）**：
-  - 严格隔离在 `backend/` 与 `deploy/`；新增 `httpx` 运行依赖；
-  - `0001 → 0002` 带数据无损迁移验证通过；
-  - 网易云（原文/译文/罗马音三轨合并）+ LRCLIB 并发代理搜索与单源超时降级、歌词 CRUD、`live`/`stream_cut` 返回 `400 LYRICS_NOT_SUPPORTED`、深/浅双背景配置与 WebP 压缩上传鉴权全部通过独立复核；
-  - 独立复跑 `backend\.venv\Scripts\python.exe -m pytest -v`：**83 passed, 0 failed**。
-- [x] **M2 双端前端与 `v0.2.0` 桌面打包交付（Gemini）**：
-  - 双端 `tsc --noEmit && vite build` 零错误零警告；
-  - 管理员端新增 Rust 命令通过 `cargo check` 与正式 release 编译；
-  - `release/` 已生成 `v0.2.0` 双端 `.exe` 与用户端中文 NSIS 安装包。
+## 2. 已完成且已验收（Verified）
+- [x] **M1 全量交付与阿里云 2C2G 上线**（曲库、本地采集/切片、流式播放、三级本地缓存、歌单与托盘/单实例）。
+- [x] **M2 / M2.1 / M2.2 全量交付与真机修复**（网易云优先+LRCLIB+本机直连双语/罗马音歌词工作室、深浅双背景与 Hero 黑/米白遮罩、500 MB 长歌回同盘流式上传与二进制 IPC）。
+- [x] **M3 后端交付与独立验收（Codex `session_id: 01a27fdc-a067-7353-aa2f-2217e6322232`）**：
+  - 严格隔离在 `backend/`；Alembic `0003 → 0004 → 0003 → 0004` 无损往返迁移通过；
+  - 单曲/专辑纯文字评论、二级楼中楼归一化、级联删评、Redis 滑动窗口限流、举报防重 `409` 与管理员处置全部达标；
+  - 3~10 层个人梯度表、10 分制归一化全站均分榜、`min_ratings=1` 默认门槛、封禁用户评分自动剔除、曲库聚合与系统统计全部通过独立复核；
+  - 独立复跑 `pytest`：**114 passed, 0 failed**。
+- [x] **M3 双端前端与 `v0.3.0` 桌面正式打包（Gemini）**：
+  - 全工作区 `typecheck` + 双端 `vite build` 零错误零警告；
+  - 管理员端 Rust 异步工作线程与四阶段实时进度条通过 release 编译；
+  - 用户端 `v0.3.0` `.exe` 与中文 NSIS 安装包打包完成。
 
 ## 3. 中断点 / 未完成项（In Progress / Blocker）
-- [ ] 待用户将 `deploy_tar_gz/hachi-m2.2-deploy.tar.gz` 升级至阿里云 `/opt/honey-starlight` 并复测 1.5 小时整场歌回上传（无需数据库迁移）。
-- [ ] 待进入 **M3 阶段**（单曲/专辑纯文字评论与治理 + 3~10 层个人梯度表与 10 分制归一化全站均分排行榜 + 三档动效打磨 + **管理员端采集工作台各阶段可视化进度条**）。
+- [ ] 待用户在阿里云 `/opt/honey-starlight` 备份数据库并无损升级 `deploy_tar_gz/hachi-m3-deploy.tar.gz`（将自动执行 `alembic upgrade head` 至 `0004`），并用 `v0.3.0` 双端真机验收 M3 功能。
+- [ ] 后续可选 vNext 迭代：梯度表 2000×1200 分享长图导出、Windows 桌面透明穿透歌词、歌回切片歌词或 AI 强制对齐、GitHub 私有仓库推送备份。
 
 ## 4. 下一步唯一优先动作（Next Action）
-1. 用户升级阿里云 M2.2 并验证长音频上传，同时确认 M3 的 4 个产品细节选项；
-2. 确认后启动 **M3 并行开发**（复用 Codex `session_id: 01a27fdc-a067-7353-aa2f-2217e6322232`）。
+1. 指导用户备份并升级阿里云至 M3（`0004`）进行 `v0.3.0` 双端真机验收；
+2. 如发现任何真机体验细节或需要绑定/推送 GitHub 远程仓库，按反馈快速迭代。

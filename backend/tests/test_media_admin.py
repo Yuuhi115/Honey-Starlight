@@ -81,6 +81,8 @@ def test_admin_crud_files_and_stats(client, settings, admin, audio, cover):
     assert stats == {
         "track_count": 1, "draft_track_count": 0, "published_track_count": 1, "album_count": 1,
         "user_count": 1, "audio_bytes": len(audio),
+        "comment_count": 0, "pending_report_count": 0,
+        "rated_track_count": 0, "total_rating_entries": 0, "active_rater_count": 0,
         "image_bytes": sum(path.stat().st_size for path in (settings.storage_root / "covers").iterdir()),
     }
     assert client.delete(album_url, headers=auth).status_code == 204

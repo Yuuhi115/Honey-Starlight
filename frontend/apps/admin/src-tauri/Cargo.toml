@@ -1,6 +1,6 @@
 [package]
 name = "honey-starlight-studio"
-version = "0.2.2"
+version = "0.3.0"
 description = "Honey & Starlight Studio - Private Desktop Admin Console"
 authors = ["Honey & Starlight"]
 edition = "2021"

@@ -159,6 +159,11 @@ export interface SystemStatsResponse {
   user_count: number;
   audio_bytes: number;
   image_bytes: number;
+  comment_count?: number;
+  pending_report_count?: number;
+  rated_track_count?: number;
+  total_rating_entries?: number;
+  active_rater_count?: number;
 }
 
 export type LyricsSource = "lrclib" | "youtube_sub" | "netease" | "manual";
@@ -224,4 +229,97 @@ export interface AssetUploadResponse {
   asset_url: string;
   thumb_url: string | null;
   full_url: string | null;
+}
+
+export type CommentTargetType = "track" | "album";
+export type CommentSort = "latest" | "hot";
+export type ReportStatus = "pending" | "resolved" | "dismissed";
+
+export interface CommentAuthor {
+  id: string;
+  nickname: string;
+  role: UserRole;
+}
+
+export interface CommentItem {
+  id: string;
+  target_type: CommentTargetType;
+  target_id: string;
+  parent_id: string | null;
+  reply_to_nickname: string | null;
+  user: CommentAuthor;
+  content: string;
+  like_count: number;
+  liked_by_me: boolean;
+  reply_count: number;
+  replies: CommentItem[];
+  created_at: string;
+}
+
+export interface AdminCommentItem extends CommentItem {
+  target_title: string;
+}
+
+export interface CommentLikeResponse {
+  like_count: number;
+  liked_by_me: boolean;
+}
+
+export interface ReportedCommentSummary {
+  id: string;
+  target_type: CommentTargetType;
+  target_id: string;
+  target_title: string;
+  parent_id: string | null;
+  content: string;
+  user: CommentAuthor;
+  created_at: string;
+}
+
+export interface CommentReportItem {
+  id: string;
+  comment_id: string | null;
+  reason: string;
+  status: ReportStatus;
+  reporter: CommentAuthor;
+  comment: ReportedCommentSummary | null;
+  created_at: string;
+  resolved_at: string | null;
+  resolved_by: string | null;
+}
+
+export interface TierDefinition {
+  tier_index: number;
+  label: string;
+  color: string;
+  raw_score: number;
+}
+
+export interface TierEntry {
+  track_id: string;
+  tier_index: number;
+  position: number;
+  raw_score: number;
+  normalized_score: number;
+  updated_at: string;
+}
+
+export interface UserTierBoard {
+  tier_count: number;
+  tiers: TierDefinition[];
+  entries: TierEntry[];
+  updated_at: string | null;
+}
+
+export type RankingSort = "score_desc" | "score_asc" | "count_desc";
+
+export interface TrackRankingItem {
+  rank: number;
+  track: TrackSummary;
+  avg_score: number | null;
+  rating_count: number;
+  my_tier_label: string | null;
+  my_raw_score: number | null;
+  my_tier_count: number | null;
+  my_normalized_score: number | null;
 }

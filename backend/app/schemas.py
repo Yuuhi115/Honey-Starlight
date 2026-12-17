@@ -1,3 +1,4 @@
+import re
 from datetime import date, datetime
 from typing import Annotated, Literal, Self
 from uuid import UUID
@@ -204,3 +205,52 @@ class UserProfile(BaseModel):
     role: Literal["user", "admin"]
     status: UserStatus
     created_at: datetime
+
+
+class CommentCreate(Body):
+    content: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+    parent_id: UUID | None = None
+
+    @field_validator("content")
+    @classmethod
+    def plain_text(cls, value: str) -> str:
+        if "\x00" in value or re.search(r"<(?:/?[a-zA-Z]|[!?])[^>]*>", value):
+            raise ValueError("评论仅支持纯文字")
+        return value
+
+
+class ReportCreate(Body):
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200, pattern=r"^[^\x00]+$")]
+
+
+class ReportUpdate(Body):
+    status: Literal["resolved", "dismissed"]
+    delete_comment: bool = Field(default=False, strict=True)
+
+
+class TierDefinition(Body):
+    tier_index: int = Field(strict=True, ge=0, le=9)
+    label: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=24, pattern=r"^[^\x00]+$")]
+    color: Color
+
+
+class TierPlacement(Body):
+    track_id: UUID
+    tier_index: int = Field(strict=True, ge=0, le=9)
+    position: int = Field(strict=True, ge=0, le=2147483647)
+
+
+class TierBoardUpdate(Body):
+    tier_count: int = Field(strict=True, ge=3, le=10)
+    tiers: list[TierDefinition] = Field(min_length=3, max_length=10)
+    entries: list[TierPlacement]
+
+    @model_validator(mode="after")
+    def validate_board(self) -> Self:
+        if sorted(t.tier_index for t in self.tiers) != list(range(self.tier_count)):
+            raise ValueError("层级必须从 0 连续编号且不重复")
+        if any(entry.tier_index >= self.tier_count for entry in self.entries):
+            raise ValueError("曲目档位超出范围")
+        if len({entry.track_id for entry in self.entries}) != len(self.entries):
+            raise ValueError("曲目不可重复")
+        return self

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { formatBytes, HoneyStarLoader, type SystemStatsResponse } from "@honey-starlight/shared";
-import { Disc3, HardDrive, Music2, RefreshCw, Users } from "lucide-react";
+import { Award, Disc3, Flag, HardDrive, MessageSquare, Music2, RefreshCw, Users } from "lucide-react";
 import { useAdminAuth } from "../state/AdminAuthContext";
 
 const ECS_BUDGET_BYTES = 30 * 1024 * 1024 * 1024; // 30 GB safe media budget on 40 GB ECS disk
@@ -97,6 +97,43 @@ export const DashboardPage: React.FC = () => {
           </p>
           <p className="mt-1 text-[11px] text-[var(--text-secondary)]">
             音频 {formatBytes(stats.audio_bytes)} · 图片 {formatBytes(stats.image_bytes)}
+          </p>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div className="hs-glass rounded-2xl p-4">
+          <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
+            <span>全站评论总数</span>
+            <MessageSquare size={16} className="text-[var(--accent-star)]" />
+          </div>
+          <p className="tabular-nums mt-2 text-2xl font-bold text-[var(--text-primary)]">
+            {stats.comment_count ?? 0}
+          </p>
+          <p className="mt-1 text-[11px] text-[var(--text-secondary)]">覆盖单曲与专辑纯文字评论</p>
+        </div>
+
+        <div className="hs-glass rounded-2xl p-4">
+          <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
+            <span>待处理举报</span>
+            <Flag size={16} className="text-[var(--status-danger)]" />
+          </div>
+          <p className="tabular-nums mt-2 text-2xl font-bold text-[var(--text-primary)]">
+            {stats.pending_report_count ?? 0}
+          </p>
+          <p className="mt-1 text-[11px] text-[var(--text-secondary)]">可在「评论与举报」一键处置</p>
+        </div>
+
+        <div className="hs-glass rounded-2xl p-4">
+          <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
+            <span>已评分曲目 / 活跃评委</span>
+            <Award size={16} className="text-[var(--accent-honey)]" />
+          </div>
+          <p className="tabular-nums mt-2 text-2xl font-bold text-[var(--text-primary)]">
+            {stats.rated_track_count ?? 0} 首 · {stats.active_rater_count ?? 0} 人
+          </p>
+          <p className="mt-1 text-[11px] text-[var(--text-secondary)]">
+            累计 {stats.total_rating_entries ?? 0} 条有效梯度评分
           </p>
         </div>
       </div>

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from "react";
 import {
+  Award,
   Disc3,
   HardDrive,
   Heart,
@@ -27,6 +28,7 @@ export type NavRoute =
   | "library"
   | "albums"
   | "artists"
+  | "rankings"
   | "favorites"
   | "playlists"
   | "cache"
@@ -47,6 +49,7 @@ const MAIN_NAV: { id: NavRoute; label: string; icon: React.ReactNode }[] = [
   { id: "library", label: "全量曲库", icon: <Library size={16} /> },
   { id: "albums", label: "专辑", icon: <Disc3 size={16} /> },
   { id: "artists", label: "原唱索引", icon: <Mic2 size={16} /> },
+  { id: "rankings", label: "梯度排行", icon: <Award size={16} /> },
 ];
 
 const MY_NAV: { id: NavRoute; label: string; icon: React.ReactNode }[] = [
@@ -98,6 +101,13 @@ export const AppShell: React.FC<AppShellProps> = ({
           }}
         />
       )}
+      <div
+        className="hs-rich-aura pointer-events-none absolute inset-0 z-0"
+        style={{
+          background:
+            "radial-gradient(circle at 24% 22%, rgba(245,176,65,0.16), transparent 34%), radial-gradient(circle at 78% 72%, rgba(122,162,247,0.18), transparent 38%)",
+        }}
+      />
       <div className="hs-grain-overlay" />
 
       <header

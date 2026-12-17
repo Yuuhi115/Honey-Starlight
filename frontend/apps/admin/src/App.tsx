@@ -1,10 +1,12 @@
 import React, { useState } from "react";
 import {
+  Award,
   Disc3,
   FileText,
   KeyRound,
   LayoutDashboard,
   LogOut,
+  MessageSquare,
   Music2,
   Palette,
   ShieldCheck,
@@ -12,16 +14,27 @@ import {
 } from "lucide-react";
 import { AdminLoginScreen } from "./components/AdminLoginScreen";
 import { AlbumsPage } from "./pages/AlbumsPage";
+import { CommentsModerationPage } from "./pages/CommentsModerationPage";
 import { CrawlerPage } from "./pages/CrawlerPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { InvitesUsersPage } from "./pages/InvitesUsersPage";
 import { LyricsPage } from "./pages/LyricsPage";
+import { RankingsOverviewPage } from "./pages/RankingsOverviewPage";
 import { ThemeConfigPage } from "./pages/ThemeConfigPage";
 import { TracksPage } from "./pages/TracksPage";
 import { AdminAuthProvider, useAdminAuth } from "./state/AdminAuthContext";
 import { ToastProvider } from "./state/ToastContext";
 
-type AdminTab = "dashboard" | "tracks" | "crawler" | "lyrics" | "albums" | "theme" | "invites";
+type AdminTab =
+  | "dashboard"
+  | "tracks"
+  | "crawler"
+  | "lyrics"
+  | "albums"
+  | "comments"
+  | "rankings"
+  | "theme"
+  | "invites";
 
 const NAV_ITEMS: { id: AdminTab; label: string; icon: React.ReactNode }[] = [
   { id: "dashboard", label: "系统总览", icon: <LayoutDashboard size={16} /> },
@@ -29,6 +42,8 @@ const NAV_ITEMS: { id: AdminTab; label: string; icon: React.ReactNode }[] = [
   { id: "crawler", label: "本地采集与切片", icon: <Youtube size={16} /> },
   { id: "lyrics", label: "歌词工作室", icon: <FileText size={16} /> },
   { id: "albums", label: "专辑管理", icon: <Disc3 size={16} /> },
+  { id: "comments", label: "评论与举报", icon: <MessageSquare size={16} /> },
+  { id: "rankings", label: "全站评分洞察", icon: <Award size={16} /> },
   { id: "theme", label: "客户端外观", icon: <Palette size={16} /> },
   { id: "invites", label: "邀请码与用户", icon: <KeyRound size={16} /> },
 ];
@@ -91,6 +106,8 @@ const AdminWorkspace: React.FC = () => {
         {tab === "crawler" && <CrawlerPage />}
         {tab === "lyrics" && <LyricsPage />}
         {tab === "albums" && <AlbumsPage />}
+        {tab === "comments" && <CommentsModerationPage />}
+        {tab === "rankings" && <RankingsOverviewPage />}
         {tab === "theme" && <ThemeConfigPage />}
         {tab === "invites" && <InvitesUsersPage />}
       </main>

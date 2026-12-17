@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import admin, auth, catalog, collection, lyrics, media, theme
+from . import admin, auth, catalog, collection, comments, lyrics, media, rankings, theme
 from .config import Settings
 from .db import database_engine, session_factory
 from .errors import install_error_handlers
@@ -74,6 +74,9 @@ def create_app(settings: Settings | None = None, *, cache=None, engine=None):
             "server_time": utc_timestamp(utcnow()),
         }
 
-    for router in (auth.router, catalog.router, collection.router, media.router, admin.router, lyrics.router, theme.router):
+    for router in (
+        auth.router, catalog.router, collection.router, media.router, admin.router, lyrics.router,
+        theme.router, comments.router, rankings.router,
+    ):
         app.include_router(router, prefix=PREFIX)
     return app

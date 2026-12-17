@@ -8,6 +8,7 @@ import {
   type TrackSummary,
 } from "@honey-starlight/shared";
 import { ArrowLeft, Disc3, Download, Play } from "lucide-react";
+import { CommentsSection } from "../components/CommentsSection";
 import { TrackRow } from "../components/TrackRow";
 import { useAuth } from "../state/AuthContext";
 import { usePlayer } from "../state/PlayerContext";
@@ -127,6 +128,14 @@ export const AlbumsPage: React.FC<AlbumsPageProps> = ({
             ))
           )}
         </div>
+
+        <section className="hs-glass rounded-3xl p-5">
+          <CommentsSection
+            key={detail.album.id}
+            targetType="album"
+            targetId={detail.album.id}
+          />
+        </section>
       </div>
     );
   }

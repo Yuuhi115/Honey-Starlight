@@ -1,3 +1,5 @@
+from uuid import UUID
+
 from alembic import command
 from alembic.migration import MigrationContext
 from fastapi.testclient import TestClient
@@ -5,7 +7,8 @@ from sqlalchemy import inspect
 
 from app.db import database_engine
 from app.main import create_app
-from conftest import API, add_album, add_track, headers, login, make_invite, migration_config, register
+from app.models import PlaylistTrack, Track, TrackAlias
+from conftest import API, add_album, headers, login, make_invite, migration_config, register
 
 
 def test_upgrade_0001_preserves_all_m1_tables_and_records(settings):
@@ -17,13 +20,20 @@ def test_upgrade_0001_preserves_all_m1_tables_and_records(settings):
             admin = login(client).json()
             user = register(client, make_invite(client, admin)).json()
             album = add_album(client, admin)
-            track_id = add_track(client, admin, album_id=album["id"], aliases=[{"alias": "歌", "lang": "ja"}])["id"]
+            # Seed old rows without requesting summaries that now require the M3 tables.
+            with client.app.state.sessions() as db:
+                track = Track(title="Song", status="published", album_id=UUID(album["id"]),
+                              aliases=[TrackAlias(alias="歌", lang="ja")])
+                db.add(track)
+                db.commit()
+                track_id = track.id
             auth = headers(user)
             assert client.post(f"{API}/favorites/{track_id}", headers=auth).status_code == 204
             playlist = client.post(f"{API}/playlists", headers=auth, json={"name": "已有歌单"}).json()
-            assert client.post(f"{API}/playlists/{playlist['id']}/tracks", headers=auth,
-                               json={"track_ids": [track_id]}).status_code == 200
-            assert client.post(f"{API}/history/plays", headers=auth, json={"track_id": track_id}).status_code == 204
+            with client.app.state.sessions() as db:
+                db.add(PlaylistTrack(playlist_id=UUID(playlist["id"]), track_id=track_id, position=0))
+                db.commit()
+            assert client.post(f"{API}/history/plays", headers=auth, json={"track_id": str(track_id)}).status_code == 204
 
             with engine.begin() as conn:
                 tables = set(inspect(conn).get_table_names()) - {"alembic_version"}
@@ -37,7 +47,6 @@ def test_upgrade_0001_preserves_all_m1_tables_and_records(settings):
                 assert {name: conn.exec_driver_sql(f"SELECT * FROM {name}").all() for name in tables} == before
 
             route = f"{API}/tracks/{track_id}"
-            assert client.get(route, headers=auth).json()["album_id"] == album["id"]
             assert client.get(f"{route}/lyrics", headers=auth).json()["has_lyrics"] is False
             assert client.put(f"{API}/admin/tracks/{track_id}/lyrics", headers=headers(admin), json={
                 "offset_ms": 0, "source": "manual", "lines": [{"time_ms": 0, "text": "首行"}],
@@ -45,6 +54,8 @@ def test_upgrade_0001_preserves_all_m1_tables_and_records(settings):
             assert client.get(f"{route}/lyrics", headers=auth).json()["has_lyrics"] is True
             with engine.begin() as conn:
                 command.upgrade(migration_config(conn), "head")
+            assert client.get(route, headers=auth).json()["album_id"] == album["id"]
+            assert client.get(f"{API}/playlists/{playlist['id']}", headers=auth).json()["tracks"][0]["id"] == str(track_id)
             assert client.get(f"{API}/config/client-theme", headers=auth).json()["backdrop_blur_px"] == 18
     finally:
         engine.dispose()

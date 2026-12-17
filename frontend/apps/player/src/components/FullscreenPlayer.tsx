@@ -5,15 +5,18 @@ import {
   ChevronDown,
   Download,
   Heart,
+  MessageSquare,
   Music2,
   Pause,
   Play,
   SkipBack,
   SkipForward,
+  Subtitles,
 } from "lucide-react";
 import { useAuth } from "../state/AuthContext";
 import { usePlayer } from "../state/PlayerContext";
 import { useSettings } from "../state/SettingsContext";
+import { CommentsSection } from "./CommentsSection";
 import { SyncedLyricsPanel } from "./SyncedLyricsPanel";
 
 export const FullscreenPlayer: React.FC = () => {
@@ -25,8 +28,10 @@ export const FullscreenPlayer: React.FC = () => {
     currentTime,
     duration,
     fullscreenOpen,
+    fullscreenTab,
     cachingTrackIds,
     setFullscreenOpen,
+    setFullscreenTab,
     togglePlay,
     playNext,
     playPrev,
@@ -75,6 +80,13 @@ export const FullscreenPlayer: React.FC = () => {
       <main className="relative z-10 mx-auto grid w-full max-w-5xl flex-1 grid-cols-1 items-center gap-10 px-8 pb-8 md:grid-cols-2">
         <div className="flex flex-col items-center">
           <div className="relative flex h-72 w-72 items-center justify-center rounded-full border-4 border-[var(--border-strong)] bg-[var(--bg-elevated)] shadow-2xl">
+            <div
+              className="hs-glow-pulse pointer-events-none absolute -inset-5 -z-10 rounded-full blur-2xl"
+              style={{
+                background:
+                  "radial-gradient(circle, rgba(245,176,65,0.42) 0%, rgba(122,162,247,0.22) 55%, transparent 75%)",
+              }}
+            />
             <div
               className={`h-64 w-64 overflow-hidden rounded-full hs-spin-slow ${
                 isPlaying ? "" : "hs-spin-paused"
@@ -169,11 +181,49 @@ export const FullscreenPlayer: React.FC = () => {
           </div>
         </div>
 
-        <SyncedLyricsPanel
-          track={currentTrack}
-          currentTimeSec={currentTime}
-          onSeekSec={seek}
-        />
+        <div className="flex flex-col gap-3">
+          <div className="flex items-center justify-center gap-1.5 self-center rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/85 p-1 text-xs">
+            <button
+              type="button"
+              onClick={() => setFullscreenTab("lyrics")}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-1.5 transition ${
+                fullscreenTab === "lyrics"
+                  ? "bg-[var(--accent-honey)] font-semibold text-[#0b1020]"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              <Subtitles size={13} /> 歌词
+            </button>
+            <button
+              type="button"
+              onClick={() => setFullscreenTab("comments")}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-1.5 transition ${
+                fullscreenTab === "comments"
+                  ? "bg-[var(--accent-honey)] font-semibold text-[#0b1020]"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              <MessageSquare size={13} /> 单曲评论
+            </button>
+          </div>
+
+          {fullscreenTab === "lyrics" ? (
+            <SyncedLyricsPanel
+              track={currentTrack}
+              currentTimeSec={currentTime}
+              onSeekSec={seek}
+            />
+          ) : (
+            <div className="hs-glass rounded-3xl p-5">
+              <CommentsSection
+                key={currentTrack.id}
+                targetType="track"
+                targetId={currentTrack.id}
+                compact
+              />
+            </div>
+          )}
+        </div>
       </main>
     </div>
   );

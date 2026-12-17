@@ -8,6 +8,7 @@ import { CheckCircle2, CloudUpload, Scissors, Terminal, Wrench, Youtube } from "
 import {
   checkLocalTools,
   crawlSingleTrackLocal,
+  getCrawlerProgress,
   isTauriDesktop,
   loadToolConfig,
   readLocalFileAsBlob,
@@ -15,6 +16,13 @@ import {
   sliceStreamTracksLocal,
   type LocalToolConfig,
 } from "../lib/adminDesktop";
+import {
+  CrawlerProgressPanel,
+  createIdlePipeline,
+  type CrawlerPipelineState,
+  type CrawlerStepKey,
+  type CrawlerStepState,
+} from "../components/CrawlerProgressPanel";
 import { useAdminAuth } from "../state/AdminAuthContext";
 import { useToast } from "../state/ToastContext";
 
@@ -39,10 +47,43 @@ export const CrawlerPage: React.FC = () => {
   const [timestampsRaw, setTimestampsRaw] = useState("05:12 曲名示例 / 原唱示例\n10:30 第二首示例 / 原唱");
   const [busy, setBusy] = useState(false);
   const [logs, setLogs] = useState<string[]>([]);
+  const [pipeline, setPipeline] = useState<CrawlerPipelineState>(createIdlePipeline);
 
   const parsedSlices = useMemo(() => parseStreamTimestamps(timestampsRaw), [timestampsRaw]);
   const appendLog = (line: string) =>
     setLogs((prev) => [...prev.slice(-80), `[${new Date().toLocaleTimeString()}] ${line}`]);
+  const setStep = (key: CrawlerStepKey, patch: Partial<CrawlerStepState>) =>
+    setPipeline((prev) => ({ ...prev, [key]: { ...prev[key], ...patch } }));
+
+  const startRustProgressPolling = () => {
+    let seenLogs = 0;
+    const timer = window.setInterval(() => {
+      void getCrawlerProgress()
+        .then((snap) => {
+          if (!snap) return;
+          if (snap.logs.length > seenLogs) {
+            snap.logs.slice(seenLogs).forEach(appendLog);
+            seenLogs = snap.logs.length;
+          }
+          if (snap.stage === "download") {
+            setStep("download", {
+              status: snap.percent >= 100 ? "done" : "running",
+              percent: snap.percent,
+              detail: snap.detail || "正在下载...",
+            });
+          } else if (snap.stage === "transcode") {
+            setStep("download", { status: "done", percent: 100, detail: "下载完成" });
+            setStep("transcode", {
+              status: snap.percent >= 100 ? "done" : "running",
+              percent: snap.percent,
+              detail: snap.detail || "正在转码...",
+            });
+          }
+        })
+        .catch(() => undefined);
+    }, 250);
+    return () => window.clearInterval(timer);
+  };
 
   const handleSaveAndCheckTools = async () => {
     saveToolConfig(toolCfg);
@@ -66,6 +107,8 @@ export const CrawlerPage: React.FC = () => {
   const handleSingleImport = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
+    setPipeline(createIdlePipeline());
+    let currentStep: CrawlerStepKey = "download";
     try {
       let audioToUpload = localAudioFile;
       let coverToUpload = localCoverFile;
@@ -74,15 +117,25 @@ export const CrawlerPage: React.FC = () => {
 
       if (!audioToUpload && singleUrl.trim()) {
         saveToolConfig(toolCfg);
-        appendLog(`正在本机调用 yt-dlp + ffmpeg 采集并转码 M4A 192kbps: ${singleUrl.trim()}`);
-        const crawled = await crawlSingleTrackLocal(toolCfg, singleUrl.trim());
-        crawled.logs.forEach(appendLog);
-        title = title || crawled.title;
-        durationSec = crawled.duration_sec;
-        audioToUpload = await readLocalFileAsBlob(crawled.audio_path, "audio/mp4");
-        if (crawled.cover_path) {
-          coverToUpload = await readLocalFileAsBlob(crawled.cover_path, "image/jpeg");
+        setStep("download", { status: "running", percent: 0, detail: "准备启动 yt-dlp..." });
+        appendLog(`正在本机后台线程调用 yt-dlp + ffmpeg 采集并转码 M4A 192kbps: ${singleUrl.trim()}`);
+        const stopPoll = startRustProgressPolling();
+        try {
+          const crawled = await crawlSingleTrackLocal(toolCfg, singleUrl.trim());
+          setStep("download", { status: "done", percent: 100, detail: "音轨与封面下载完成" });
+          setStep("transcode", { status: "done", percent: 100, detail: "M4A 192kbps 转码完成" });
+          title = title || crawled.title;
+          durationSec = crawled.duration_sec;
+          audioToUpload = await readLocalFileAsBlob(crawled.audio_path, "audio/mp4");
+          if (crawled.cover_path) {
+            coverToUpload = await readLocalFileAsBlob(crawled.cover_path, "image/jpeg");
+          }
+        } finally {
+          stopPoll();
         }
+      } else {
+        setStep("download", { status: "skipped", percent: 100, detail: "使用本地音频文件" });
+        setStep("transcode", { status: "skipped", percent: 100, detail: "本地直传免转码" });
       }
 
       if (!audioToUpload) {
@@ -97,7 +150,9 @@ export const CrawlerPage: React.FC = () => {
         );
       }
 
+      currentStep = "create";
       title = title || audioToUpload.name.replace(/\.[^.]+$/, "");
+      setStep("create", { status: "running", percent: 45, detail: `创建「${title}」...` });
       appendLog(`正在云端创建曲目记录「${title}」...`);
       const created = await api.post<TrackSummary>("/api/v1/admin/tracks", {
         title,
@@ -115,13 +170,28 @@ export const CrawlerPage: React.FC = () => {
         status: publishNow ? "published" : "draft",
         source_url: singleUrl.trim() || null,
       });
+      setStep("create", { status: "done", percent: 100, detail: "曲目记录已创建" });
 
+      currentStep = "upload";
+      setStep("upload", { status: "running", percent: 0, detail: `准备上传（${audioSizeMb} MB）...` });
       appendLog(`正在上传转码后的音频到阿里云后端（${audioSizeMb} MB）...`);
       const audioFd = new FormData();
       audioFd.append("file", audioToUpload);
       if (durationSec > 0) audioFd.append("duration_sec", String(Math.round(durationSec)));
       try {
-        await api.post(`/api/v1/admin/tracks/${created.id}/audio`, audioFd);
+        await api.uploadWithProgress(
+          `/api/v1/admin/tracks/${created.id}/audio`,
+          audioFd,
+          (loaded, total, pct) => {
+            const loadedMb = (loaded / (1024 * 1024)).toFixed(1);
+            const totalMb = (total / (1024 * 1024)).toFixed(1);
+            setStep("upload", {
+              status: "running",
+              percent: Math.min(pct, coverToUpload ? 95 : 100),
+              detail: `${loadedMb} / ${totalMb} MB`,
+            });
+          }
+        );
       } catch (uploadErr) {
         await api.delete(`/api/v1/admin/tracks/${created.id}`).catch(() => undefined);
         appendLog("音频上传失败，已自动清理未绑定音频的空曲目记录");
@@ -129,11 +199,13 @@ export const CrawlerPage: React.FC = () => {
       }
 
       if (coverToUpload) {
+        setStep("upload", { status: "running", percent: 96, detail: "正在上传封面图..." });
         appendLog("正在上传封面并生成缩略图/高清图...");
         const coverFd = new FormData();
         coverFd.append("file", coverToUpload);
         await api.post(`/api/v1/admin/tracks/${created.id}/cover`, coverFd);
       }
+      setStep("upload", { status: "done", percent: 100, detail: `已上传 ${audioSizeMb} MB` });
 
       appendLog(`导入完成！「${title}」已入库（${publishNow ? "已上架" : "草稿"}）`);
       notify(`「${title}」导入并上传成功`, "success");
@@ -148,6 +220,7 @@ export const CrawlerPage: React.FC = () => {
           : typeof err === "string"
             ? err
             : "采集上传失败";
+      setStep(currentStep, { status: "error", detail: msg.slice(0, 48) });
       appendLog(`错误: ${msg}`);
       notify(msg.slice(0, 140), "error");
     } finally {
@@ -162,26 +235,44 @@ export const CrawlerPage: React.FC = () => {
       return;
     }
     setBusy(true);
+    setPipeline(createIdlePipeline());
+    let currentStep: CrawlerStepKey = "download";
     try {
       saveToolConfig(toolCfg);
-      appendLog(`开始本地歌回批量切片（共 ${parsedSlices.length} 段，本版不做歌词处理）...`);
-      const res = await sliceStreamTracksLocal(
-        toolCfg,
-        streamUrl.trim(),
-        parsedSlices.map((s) => ({
-          start_sec: s.startSec,
-          end_sec: s.endSec,
-          title: s.title,
-          original_artist: s.originalArtist,
-        }))
-      );
-      res.logs.forEach(appendLog);
+      setStep("download", { status: "running", percent: 0, detail: "正在下载歌回完整音轨..." });
+      appendLog(`开始本地后台线程歌回批量切片（共 ${parsedSlices.length} 段，本版不做歌词处理）...`);
+      const stopPoll = startRustProgressPolling();
+      let res;
+      try {
+        res = await sliceStreamTracksLocal(
+          toolCfg,
+          streamUrl.trim(),
+          parsedSlices.map((s) => ({
+            start_sec: s.startSec,
+            end_sec: s.endSec,
+            title: s.title,
+            original_artist: s.originalArtist,
+          }))
+        );
+      } finally {
+        stopPoll();
+      }
+      setStep("download", { status: "done", percent: 100, detail: "歌回音轨下载完成" });
+      setStep("transcode", { status: "done", percent: 100, detail: `共完成 ${res.items.length} 段切片` });
       const coverBlob = res.cover_path
         ? await readLocalFileAsBlob(res.cover_path, "image/jpeg")
         : null;
 
-      for (const item of res.items) {
-        appendLog(`上传切片「${item.title}」...`);
+      const totalItems = Math.max(1, res.items.length);
+      for (let i = 0; i < res.items.length; i++) {
+        const item = res.items[i];
+        currentStep = "create";
+        setStep("create", {
+          status: "running",
+          percent: Math.round(((i + 0.5) / totalItems) * 100),
+          detail: `创建 ${i + 1}/${res.items.length}「${item.title}」`,
+        });
+        appendLog(`上传切片「${item.title}」(${i + 1}/${res.items.length})...`);
         const created = await api.post<TrackSummary>("/api/v1/admin/tracks", {
           title: item.title,
           artist: "HACHI",
@@ -194,12 +285,21 @@ export const CrawlerPage: React.FC = () => {
           source_url: streamUrl.trim(),
           notes: "歌回切片音频（v1 免歌词处理）",
         });
+
+        currentStep = "upload";
         const audioBlob = await readLocalFileAsBlob(item.audio_path, "audio/mp4");
         const fd = new FormData();
         fd.append("file", audioBlob);
         fd.append("duration_sec", String(Math.round(item.duration_sec)));
         try {
-          await api.post(`/api/v1/admin/tracks/${created.id}/audio`, fd);
+          await api.uploadWithProgress(`/api/v1/admin/tracks/${created.id}/audio`, fd, (_l, _t, pct) => {
+            const batchPct = Math.round(((i + pct / 100) / totalItems) * 100);
+            setStep("upload", {
+              status: "running",
+              percent: batchPct,
+              detail: `切片 ${i + 1}/${res.items.length} · ${pct}%`,
+            });
+          });
         } catch (uploadErr) {
           await api.delete(`/api/v1/admin/tracks/${created.id}`).catch(() => undefined);
           appendLog(`切片「${item.title}」音频上传失败，已自动清理空曲目记录`);
@@ -211,6 +311,8 @@ export const CrawlerPage: React.FC = () => {
           await api.post(`/api/v1/admin/tracks/${created.id}/cover`, cfd);
         }
       }
+      setStep("create", { status: "done", percent: 100, detail: `已创建 ${res.items.length} 首草稿` });
+      setStep("upload", { status: "done", percent: 100, detail: `全部 ${res.items.length} 段已上传` });
       appendLog(`批量切片完成，共上传 ${res.items.length} 首草稿曲目`);
       notify(`歌回切片批量上传完成（${res.items.length} 首）`, "success");
     } catch (err) {
@@ -220,6 +322,7 @@ export const CrawlerPage: React.FC = () => {
           : typeof err === "string"
             ? err
             : "歌回切片失败";
+      setStep(currentStep, { status: "error", detail: msg.slice(0, 48) });
       appendLog(`错误: ${msg}`);
       notify(msg.slice(0, 140), "error");
     } finally {
@@ -418,8 +521,9 @@ export const CrawlerPage: React.FC = () => {
 
       <section className="hs-glass rounded-2xl p-4">
         <p className="mb-2 flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
-          <Terminal size={14} className="text-[var(--accent-star)]" /> 实时任务日志
+          <Terminal size={14} className="text-[var(--accent-star)]" /> 实时任务进度与日志
         </p>
+        <CrawlerProgressPanel pipeline={pipeline} />
         <div className="max-h-44 overflow-y-auto rounded-xl bg-black/40 p-3 font-mono text-[11px] text-[#c7d2fe]">
           {logs.length === 0 ? "等待采集或上传任务..." : logs.map((line, i) => <div key={i}>{line}</div>)}
         </div>

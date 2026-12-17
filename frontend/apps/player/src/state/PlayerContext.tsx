@@ -18,6 +18,7 @@ interface PlayerContextValue {
   playbackRate: number;
   playMode: PlayMode;
   fullscreenOpen: boolean;
+  fullscreenTab: "lyrics" | "comments";
   queueOpen: boolean;
   cachingTrackIds: Set<string>;
   playTrack: (track: TrackSummary, newQueue?: TrackSummary[]) => Promise<void>;
@@ -31,6 +32,7 @@ interface PlayerContextValue {
   enqueueTrack: (track: TrackSummary) => void;
   removeFromQueue: (trackId: string) => void;
   setFullscreenOpen: (open: boolean) => void;
+  setFullscreenTab: (tab: "lyrics" | "comments") => void;
   setQueueOpen: (open: boolean) => void;
   toggleFavorite: (track: TrackSummary) => Promise<boolean>;
   manualCacheTrack: (track: TrackSummary) => Promise<void>;
@@ -58,6 +60,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [playbackRate, setPlaybackRateState] = useState(1.0);
   const [playMode, setPlayMode] = useState<PlayMode>("list");
   const [fullscreenOpen, setFullscreenOpen] = useState(false);
+  const [fullscreenTab, setFullscreenTab] = useState<"lyrics" | "comments">("lyrics");
   const [queueOpen, setQueueOpen] = useState(false);
   const [cachingTrackIds, setCachingTrackIds] = useState<Set<string>>(new Set());
 
@@ -335,6 +338,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         playbackRate,
         playMode,
         fullscreenOpen,
+        fullscreenTab,
         queueOpen,
         cachingTrackIds,
         playTrack,
@@ -348,6 +352,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         enqueueTrack,
         removeFromQueue,
         setFullscreenOpen,
+        setFullscreenTab,
         setQueueOpen,
         toggleFavorite,
         manualCacheTrack,

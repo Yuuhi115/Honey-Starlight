@@ -1,9 +1,10 @@
 from datetime import UTC, date, datetime
+from decimal import Decimal
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
     BigInteger, Boolean, CheckConstraint, Date, DateTime, Enum, ForeignKey,
-    Float, Index, Integer, JSON, String, Text, false, func, true,
+    Float, Index, Integer, JSON, Numeric, SmallInteger, String, Text, UniqueConstraint, false, func, text, true,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from sqlalchemy.types import TypeDecorator
@@ -221,6 +222,81 @@ class ClientThemeConfig(Base):
     backdrop_opacity: Mapped[float] = mapped_column(Float, server_default="0.35")
     accent_honey_dark: Mapped[str] = mapped_column(String(16), server_default="#F5B041")
     accent_honey_light: Mapped[str] = mapped_column(String(16), server_default="#D48817")
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utcnow, server_default=func.now(), onupdate=utcnow
+    )
+
+
+class Comment(HasID, Created, Base):
+    __tablename__ = "comments"
+    __table_args__ = (
+        Index("ix_comments_thread", "target_type", "target_id", "parent_id", "created_at"),
+        CheckConstraint("length(content) BETWEEN 1 AND 500", name="comment_length"),
+    )
+
+    target_type: Mapped[str] = mapped_column(choices(("track", "album"), "comment_target"))
+    target_id: Mapped[UUID] = mapped_column(index=True)
+    parent_id: Mapped[UUID | None] = mapped_column(ForeignKey("comments.id", ondelete="CASCADE"), index=True)
+    reply_to_nickname: Mapped[str | None] = mapped_column(String(64))
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    content: Mapped[str] = mapped_column(Text)
+    user: Mapped[User] = relationship()
+
+
+class CommentLike(Created, Base):
+    __tablename__ = "comment_likes"
+
+    comment_id: Mapped[UUID] = mapped_column(ForeignKey("comments.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+
+
+class CommentReport(HasID, Created, Base):
+    __tablename__ = "comment_reports"
+    __table_args__ = (
+        Index("ix_reports_queue", "status", "created_at"),
+        Index("uq_reports_pending", "comment_id", "reporter_id", unique=True,
+              sqlite_where=text("status = 'pending'"), postgresql_where=text("status = 'pending'")),
+        CheckConstraint("length(reason) BETWEEN 1 AND 200", name="report_length"),
+    )
+
+    comment_id: Mapped[UUID | None] = mapped_column(ForeignKey("comments.id", ondelete="SET NULL"), index=True)
+    reporter_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    reason: Mapped[str] = mapped_column(String(200))
+    status: Mapped[str] = mapped_column(
+        choices(("pending", "resolved", "dismissed"), "report_status"), server_default="pending"
+    )
+    resolved_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    resolved_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    reporter: Mapped[User] = relationship(foreign_keys=[reporter_id])
+    comment: Mapped[Comment | None] = relationship()
+
+
+class UserTierConfig(Base):
+    __tablename__ = "user_tier_configs"
+    __table_args__ = (CheckConstraint("tier_count BETWEEN 3 AND 10", name="tier_count_range"),)
+
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    tier_count: Mapped[int] = mapped_column(SmallInteger, server_default="5")
+    tiers_json: Mapped[list[dict]] = mapped_column(JSON)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utcnow, server_default=func.now(), onupdate=utcnow
+    )
+
+
+class UserTierEntry(HasID, Base):
+    __tablename__ = "user_tier_entries"
+    __table_args__ = (
+        UniqueConstraint("user_id", "track_id", name="uq_tier_user_track"),
+        CheckConstraint("tier_index BETWEEN 0 AND 9 AND position >= 0", name="tier_position"),
+        CheckConstraint("raw_score BETWEEN 1 AND 10 AND normalized_score BETWEEN 1 AND 10", name="tier_scores"),
+    )
+
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    track_id: Mapped[UUID] = mapped_column(ForeignKey("tracks.id", ondelete="CASCADE"), index=True)
+    tier_index: Mapped[int] = mapped_column(SmallInteger)
+    position: Mapped[int] = mapped_column(Integer, server_default="0")
+    raw_score: Mapped[int] = mapped_column(SmallInteger)
+    normalized_score: Mapped[Decimal] = mapped_column(Numeric(5, 2))
     updated_at: Mapped[datetime] = mapped_column(
         UTCDateTime(), default=utcnow, server_default=func.now(), onupdate=utcnow
     )
