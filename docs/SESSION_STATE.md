@@ -1,40 +1,42 @@
 # 项目断点状态（SESSION_STATE）
 
-- **最后更新**：2026-12-17 21:56
-- **当前阶段**：`M1 真机云端联调与桌面端打包已通过`（已完成阿里云实机上线、本机桌面端打包与真机验证；M1 联调修复项已提交 Git，准备进入 `M2 歌词系统与远程视觉配置`）
-- **当前状态**：`M1 全部归档提交，等待确认进入 M2`
+- **最后更新**：2026-12-17 22:38
+- **当前阶段**：`M2 已归档提交与 v0.2.0 桌面端打包完成，进入阿里云无损升级与真机测试`
+- **当前状态**：`M2 已 commit，已生成部署更新包并交付阿里云升级步骤，等待用户 M2 实测反馈`
 
 ## 1. 关键入口索引（防幻觉精准定位，勿盲扫全仓）
-- 设计文档：`docs/PRD.md`（v1.1）、`docs/UI_SPEC.md`（v1.1）、`docs/API_CONTRACT.md`（v1.1）
+- 设计文档：[PRD.md](file:///e:/hachi%20player/docs/PRD.md)、[UI_SPEC.md](file:///e:/hachi%20player/docs/UI_SPEC.md)、[API_CONTRACT.md](file:///e:/hachi%20player/docs/API_CONTRACT.md)（已同步 M2 网易云优先/本机直连兜底与深浅双背景契约）
 - 前端 Monorepo（Gemini 负责）：
-  - 共享层：`frontend/packages/shared/`（类型、自动续期 `ApiClient`、深夜蓝+蜂蜜金主题变量、`HoneyStarLoader`、格式化与切片时间戳解析）
-  - 用户端桌面 App：`frontend/apps/player/`（Vite 端口 `1420`，含 `src-tauri/` 单实例/系统托盘/托盘图标/本地磁盘缓存/中文 NSIS 安装包配置 `v0.1.0`）
-  - 管理员端桌面 App：`frontend/apps/admin/`（Vite 端口 `1421`，含 `src-tauri/` 本地 `yt-dlp`/`ffmpeg` 采集与切片命令，已补 `--js-runtimes node`、`--ffmpeg-location` 与完整报错透出）
-- 本机开发辅助与发布产物：
-  - 开发服启停脚本：`scripts/dev-services.ps1`、`启动前端服务.bat`、`停止前端服务.bat`
-  - 正式打包产物（位于 `release/`，已 `.gitignore`）：`Honey & Starlight.exe`（绿色单文件）、`Honey & Starlight_v0.1.0_Setup.exe`（中文 NSIS 安装包，2.00 MB）、`Honey & Starlight Studio.exe`（管理员端）
+  - 共享层：`frontend/packages/shared/`（新增 `LyricLine`、`TrackLyricsResponse`、`LyricsSearchCandidate`、`ClientThemeConfig`、`AssetUploadResponse` 及 `src/utils/lyrics.ts` LRC/VTT/SRT 双语三轨解析器）
+  - 用户端桌面 App（`v0.2.0`）：`frontend/apps/player/`（新增 `src/state/RemoteThemeContext.tsx`、`src/components/SyncedLyricsPanel.tsx`，接入深/浅远程背景图、Hero 主视觉、动态强调色与全屏同步双语/罗马音歌词）
+  - 管理员端桌面 App（`v0.2.0`）：`frontend/apps/admin/`（新增 `src/pages/LyricsPage.tsx`、`src/pages/ThemeConfigPage.tsx`、`src/components/LyricsSearchModal.tsx`、`LyricsAudioBar.tsx`、`LyricsPreviewPane.tsx`、`src/lib/localLyricsSearch.ts` 及 Rust 命令 `fetch_youtube_subtitles` / `local_http_get`）
+- 本机正式打包产物（`release/`，已 `.gitignore`）：
+  - `release\Honey & Starlight.exe`（`v0.2.0`，8.91 MB）
+  - `release\Honey & Starlight_v0.2.0_Setup.exe`（`v0.2.0` 中文 NSIS 安装包，2.00 MB）
+  - `release\Honey & Starlight Studio.exe`（`v0.2.0`，8.57 MB）
 - 后端与部署（Codex 负责）：
-  - 后端服务：`backend/app/`（FastAPI + SQLAlchemy 2.0 + Alembic + Pillow + PyJWT + Argon2/bcrypt）
-  - 后端测试：`backend/tests/`（33 个 pytest 用例）
-  - 容器部署：`deploy/docker-compose.yml`、`deploy/nginx.conf`、`deploy/.env.example`、`deploy/README.md`
-- **Codex 活跃 `session_id`**：`01a27fdc-a067-7353-aa2f-2217e6322232`（见 `docs/.codex-checkpoint.json`，M2 后端可直接用 `-SessionId` / `codex_reply` 续做）
+  - 增量迁移：`backend/alembic/versions/0002_m2_lyrics_and_theme.py`（无损新增 `track_lyrics` 与 `client_theme_config`）
+  - 后端模块：`backend/app/lyrics.py`、`lyric_lookup.py`、`theme.py`（及更新 `models.py`/`schemas.py`/`media.py`/`admin.py`/`catalog.py`/`main.py`）
+  - 后端测试：`backend/tests/`（**83 passed, 0 failed**，含 M1 33 例 + M2 50 例）
+  - 容器部署：`deploy/docker-compose.yml` 与 `deploy/.env.example`（已修复 `NGINX_PRIVATE_IP` 默认值 `.2` → `.10`）
+- **Codex 活跃 `session_id`**：`01a27fdc-a067-7353-aa2f-2217e6322232`（见 `docs/.codex-checkpoint.json`，M3 后端可直接复用续做）
 
 ## 2. 已完成且已验收（Verified — 恢复时默认跳过，仅在直接依赖时按需读取）
-- [x] `docs/PRD.md`、`docs/UI_SPEC.md`、`docs/API_CONTRACT.md`（v1.1 全量设计基线）
-- [x] **M1 云端真机部署（阿里云 Alibaba Cloud Linux 3，2C2G + 已有 1GB `/www/swap`）**：
-  - 部署目录 `/opt/honey-starlight`，对外端口 `8000`（仅暴露 Nginx 8000，不与服务器原有 `3306/6379/8080/8083/8084/8443` 冲突）；
-  - 4 容器全量 Healthy 且空闲总内存仅 **~128 MiB**（远低于 900 MB 预算），公网 `GET /api/v1/health` 实测通过；
-  - 实机踩坑记录：`deploy/docker-compose.yml` 默认 `NGINX_PRIVATE_IP=172.29.217.2` 会与 `api` 自动分配 IP 撞车，线上已在 `deploy/.env` 覆盖为 `NGINX_PRIVATE_IP=172.29.217.10`（后续让 Codex 将默认模板同步改为 `.10`）；
-  - 已验证通过 Xshell / Navicat SSH 隧道连接内网 PostgreSQL 容器（`172.18.0.2:5432`，不对外暴露 5432 端口，关闭 SSL）。
-- [x] **M1 本机环境与双端桌面 `.exe` 实机联调通过**：
-  - 本机已安装 **Rust (`rustc 1.100.1` / `cargo 1.100.1`) + Visual Studio 2022 C++ Build Tools + Windows SDK 10.0.26100.0**；
-  - 本机 `D:\ytdlp\yt-dlp.exe` 已升级至 **`2026.12.12`**（解决 YouTube SABR 报错）；
-  - 实机打通：管理员端桌面版 `yt-dlp + ffmpeg` 单曲爬取/转码/上传阿里云（香港无代理免 cookies 验证成功）、生成邀请码 → 用户端桌面版邀请码注册、Range 流式拖拽播放、搜索、新建歌单、最小化到托盘（托盘图标已修复）及打好 `v0.1.0` 中文 NSIS 安装包；
-  - 尚未实机回归项：歌回时间戳批量切片流程（代码已补齐 `--js-runtimes node` / `--ffmpeg-location`）。
+- [x] M1 全量交付、阿里云 2C2G 实机上线（`/opt/honey-starlight`，端口 `8000`，空闲 ~128 MiB）及真机端到端验证（Git commit `522b801`）。
+- [x] **M2 后端与部署交付（Codex `session_id: 01a27fdc-a067-7353-aa2f-2217e6322232`）**：
+  - 严格隔离在 `backend/` 与 `deploy/`；新增 `httpx` 运行依赖；
+  - `0001 → 0002` 带数据无损迁移验证通过；
+  - 网易云（原文/译文/罗马音三轨合并）+ LRCLIB 并发代理搜索与单源超时降级、歌词 CRUD、`live`/`stream_cut` 返回 `400 LYRICS_NOT_SUPPORTED`、深/浅双背景配置与 WebP 压缩上传鉴权全部通过独立复核；
+  - 独立复跑 `backend\.venv\Scripts\python.exe -m pytest -v`：**83 passed, 0 failed**。
+- [x] **M2 双端前端与 `v0.2.0` 桌面打包交付（Gemini）**：
+  - 双端 `tsc --noEmit && vite build` 零错误零警告；
+  - 管理员端新增 Rust 命令通过 `cargo check` 与正式 release 编译；
+  - `release/` 已生成 `v0.2.0` 双端 `.exe` 与用户端中文 NSIS 安装包。
 
 ## 3. 中断点 / 未完成项（In Progress / Blocker）
-- [ ] 待用户确认后进入 **M2 阶段**（Original/Cover 双语+罗马音歌词检索与可视化时间轴编辑器 + 管理员远程配置用户端背景图/Hero 主视觉；顺带让 Codex 修复 `deploy/docker-compose.yml` 中 `NGINX_PRIVATE_IP` 默认值 `.2` → `.10`，并注意**线上更新属于生产变更，部署前需红线审批与备份**）。
+- [ ] 待用户按步骤将 M2 后端无损升级至阿里云 `/opt/honey-starlight`，并用 `release/` 下 `v0.2.0` 双端真机验收歌词工作室与深/浅双背景外观配置。
 - [ ] 待后续进入 **M3 阶段**（单曲/专辑纯文字评论与治理 + 3~10 层个人梯度表与 10 分制归一化全站均分排行榜 + 三档动效打磨）。
 
 ## 4. 下一步唯一优先动作（Next Action）
-1. 确认 M2 细节口径后启动 **M2 并行开发**：复用 Codex `session_id: 01a27fdc-a067-7353-aa2f-2217e6322232` 实现 M2 歌词接口与远程外观配置接口，Gemini 同步实现双端 M2 界面并重新打包客户端。
+1. 用户完成阿里云 M2 升级与 `v0.2.0` 真机测试并反馈结果；
+2. 验收通过后启动 **M3 并行开发**（复用 Codex `session_id: 01a27fdc-a067-7353-aa2f-2217e6322232`）。

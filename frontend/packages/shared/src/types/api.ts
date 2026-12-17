@@ -160,3 +160,64 @@ export interface SystemStatsResponse {
   audio_bytes: number;
   image_bytes: number;
 }
+
+export type LyricsSource = "lrclib" | "youtube_sub" | "netease" | "manual";
+export type LyricsProvider = "all" | "netease" | "lrclib";
+
+export interface LyricLine {
+  time_ms: number;
+  text: string;
+  translation?: string | null;
+  romaji?: string | null;
+}
+
+export interface TrackLyricsResponse {
+  track_id: string;
+  lyrics_supported: boolean;
+  has_lyrics: boolean;
+  offset_ms: number;
+  has_translation: boolean;
+  has_romaji: boolean;
+  source: LyricsSource | null;
+  lines: LyricLine[];
+  updated_at?: string | null;
+}
+
+export interface LyricsSearchCandidate {
+  provider: "netease" | "lrclib";
+  title: string;
+  artist: string;
+  duration_sec: number | null;
+  synced: boolean;
+  has_translation: boolean;
+  has_romaji: boolean;
+  lines: LyricLine[];
+}
+
+export interface ClientThemeConfig {
+  app_name: string;
+  hero_title: string;
+  hero_subtitle: string;
+  hero_image_url: string | null;
+  backdrop_image_dark_url: string | null;
+  backdrop_image_light_url: string | null;
+  backdrop_blur_px: number;
+  backdrop_opacity: number;
+  accent_honey_dark: string;
+  accent_honey_light: string;
+  updated_at: string | null;
+}
+
+export type AssetUploadKind =
+  | "backdrop_dark"
+  | "backdrop_light"
+  | "backdrop"
+  | "hero"
+  | "album_cover"
+  | "track_cover";
+
+export interface AssetUploadResponse {
+  asset_url: string;
+  thumb_url: string | null;
+  full_url: string | null;
+}

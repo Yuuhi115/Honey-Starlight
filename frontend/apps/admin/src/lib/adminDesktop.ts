@@ -120,3 +120,33 @@ export async function readLocalFileAsBlob(path: string, mime: string): Promise<F
   const filename = path.split(/[\\/]/).pop() ?? "media.bin";
   return new File([new Uint8Array(bytes)], filename, { type: mime });
 }
+
+export interface SubtitleFileResult {
+  lang: string;
+  filename: string;
+  content: string;
+}
+
+export async function fetchYouTubeSubtitlesLocal(
+  config: LocalToolConfig,
+  url: string
+): Promise<SubtitleFileResult[]> {
+  return invokeTauri<SubtitleFileResult[]>("fetch_youtube_subtitles", {
+    ytDlpPath: config.ytDlpPath,
+    proxyUrl: config.proxyUrl || null,
+    cookiesPath: config.cookiesPath || null,
+    url,
+  });
+}
+
+export async function localHttpGet(
+  url: string,
+  proxyUrl?: string,
+  referer?: string
+): Promise<string> {
+  return invokeTauri<string>("local_http_get", {
+    url,
+    proxyUrl: proxyUrl?.trim() || null,
+    referer: referer?.trim() || null,
+  });
+}

@@ -7,6 +7,7 @@ from sqlalchemy.orm import lazyload, selectinload
 
 from .dependencies import CurrentUser, DB
 from .errors import APIError
+from .media import asset_url
 from .models import Album, Favorite, Track, TrackAlias, utc_timestamp
 from .schemas import Category, Page, PageSize, QueryText, ReleaseType, Vocal
 
@@ -30,12 +31,6 @@ def paginate(db: DB, statement, page: int, page_size: int, serialize):
     total = db.scalar(select(func.count()).select_from(statement.order_by(None).subquery()))
     rows = db.scalars(statement.limit(page_size).offset((page - 1) * page_size)).all()
     return {"items": serialize(rows), "total": total, "page": page, "page_size": page_size}
-
-
-def asset_url(path: str | None):
-    if path is not None:
-        return f"/api/v1/media/assets/{path}"
-    return None
 
 
 def cover_urls(item):
@@ -65,7 +60,7 @@ def track_summary(track: Track, favorited: bool):
         "audio_sha256": track.audio_sha256,
         **cover_urls(track),
         "lyrics_supported": track.lyrics_supported,
-        "has_lyrics": track.has_lyrics,
+        "has_lyrics": track.has_lyrics and track.lyrics_supported,
         "is_favorited": favorited,
         "community_avg_score": None,
         "community_rating_count": 0,

@@ -2,7 +2,7 @@ from datetime import date, datetime
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints, field_validator, model_validator
 
 ReleaseType = Literal["album", "ep", "single", "cover", "live", "stream_cut"]
 Category = Literal["original", "cover", "live", "collab"]
@@ -137,6 +137,60 @@ class InviteCreate(Body):
 
 class StatusUpdate(Body):
     status: UserStatus
+
+
+LyricSource = Literal["lrclib", "youtube_sub", "netease", "manual"]
+AssetKind = Literal["backdrop_dark", "backdrop_light", "backdrop", "hero", "album_cover", "track_cover"]
+Color = Annotated[str, StringConstraints(pattern=r"^#[0-9A-Fa-f]{6}$", min_length=7, max_length=7)]
+AssetURL = Annotated[str, Field(max_length=2048)]
+
+
+class LyricLine(Body):
+    time_ms: int = Field(strict=True, ge=0)
+    text: str
+    translation: str | None = None
+    romaji: str | None = None
+
+    @field_validator("translation", "romaji")
+    @classmethod
+    def normalize_blank(cls, value: str | None) -> str | None:
+        return value if value and value.strip() else None
+
+
+class LyricsUpdate(Body):
+    offset_ms: int = Field(strict=True, ge=-60000, le=60000)
+    source: LyricSource
+    lines: list[LyricLine]
+
+
+class LyricsSearchCandidate(BaseModel):
+    provider: Literal["netease", "lrclib"]
+    title: str
+    artist: str
+    duration_sec: int | None
+    synced: bool
+    has_translation: bool
+    has_romaji: bool
+    lines: list[LyricLine]
+
+
+class ThemeUpdate(Patch):
+    app_name: Annotated[str, Field(max_length=120)] | None = None
+    hero_title: Annotated[str, Field(max_length=200)] | None = None
+    hero_subtitle: Annotated[str, Field(max_length=300)] | None = None
+    hero_image_url: AssetURL | None = None
+    backdrop_image_dark_url: AssetURL | None = None
+    backdrop_image_light_url: AssetURL | None = None
+    backdrop_blur_px: Annotated[int, Field(strict=True, ge=0, le=40)] | None = None
+    backdrop_opacity: Annotated[float, Field(strict=True, ge=0, le=0.9)] | None = None
+    accent_honey_dark: Color | None = None
+    accent_honey_light: Color | None = None
+
+    def required_on_update(self) -> set[str]:
+        return {
+            "app_name", "hero_title", "hero_subtitle", "backdrop_blur_px",
+            "backdrop_opacity", "accent_honey_dark", "accent_honey_light",
+        }
 
 
 class UserProfile(BaseModel):

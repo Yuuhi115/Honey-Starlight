@@ -335,6 +335,132 @@ fn read_local_file_bytes(path: String) -> Result<Vec<u8>, String> {
     fs::read(&path).map_err(|e| format!("读取本地文件失败: {e}"))
 }
 
+#[derive(Serialize)]
+struct SubtitleFileResult {
+    lang: String,
+    filename: String,
+    content: String,
+}
+
+#[tauri::command]
+fn fetch_youtube_subtitles(
+    app: AppHandle,
+    yt_dlp_path: String,
+    proxy_url: Option<String>,
+    cookies_path: Option<String>,
+    url: String,
+) -> Result<Vec<SubtitleFileResult>, String> {
+    let job = work_dir(&app, "subs")?;
+    let out_tpl = job.join("sub.%(ext)s");
+
+    let mut cmd = Command::new(&yt_dlp_path);
+    cmd.args([
+        "--skip-download",
+        "--js-runtimes",
+        "node",
+        "--write-subs",
+        "--write-auto-subs",
+        "--sub-langs",
+        "ja,zh-Hans,zh-Hant,zh,en",
+        "--sub-format",
+        "vtt/srt/best",
+        "-o",
+        &out_tpl.to_string_lossy(),
+    ]);
+    if let Some(ref proxy) = proxy_url {
+        if !proxy.trim().is_empty() {
+            cmd.args(["--proxy", proxy.trim()]);
+        }
+    }
+    if let Some(ref cookies) = cookies_path {
+        if !cookies.trim().is_empty() {
+            cmd.args(["--cookies", cookies.trim()]);
+        }
+    }
+    cmd.arg(&url);
+
+    let output = cmd.output().map_err(|e| format!("启动 yt-dlp 拉取字幕失败: {e}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "yt-dlp 拉取字幕失败: {}",
+            String::from_utf8_lossy(&output.stderr)
+        ));
+    }
+
+    let mut results = Vec::new();
+    let entries = fs::read_dir(&job).map_err(|e| format!("读取字幕目录失败: {e}"))?;
+    for entry in entries.flatten() {
+        let p = entry.path();
+        let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("");
+        if !ext.eq_ignore_ascii_case("vtt") && !ext.eq_ignore_ascii_case("srt") {
+            continue;
+        }
+        let filename = p
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("sub.vtt")
+            .to_string();
+        let parts: Vec<&str> = filename.split('.').collect();
+        let lang = if parts.len() >= 3 {
+            parts[parts.len() - 2].to_string()
+        } else {
+            "unknown".to_string()
+        };
+        if let Ok(content) = fs::read_to_string(&p) {
+            if !content.trim().is_empty() {
+                results.push(SubtitleFileResult {
+                    lang,
+                    filename,
+                    content,
+                });
+            }
+        }
+    }
+
+    Ok(results)
+}
+
+#[tauri::command]
+fn local_http_get(
+    url: String,
+    proxy_url: Option<String>,
+    referer: Option<String>,
+) -> Result<String, String> {
+    let allowed = url.starts_with("https://lrclib.net/") || url.starts_with("https://music.163.com/");
+    if !allowed {
+        return Err("本机直连仅允许访问 lrclib.net 与 music.163.com".into());
+    }
+    let mut cmd = Command::new("curl.exe");
+    cmd.args([
+        "-sS",
+        "-L",
+        "--max-time",
+        "10",
+        "-A",
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    ]);
+    if let Some(ref r) = referer {
+        if !r.trim().is_empty() {
+            cmd.args(["-H", &format!("Referer: {}", r.trim())]);
+        }
+    }
+    if let Some(ref proxy) = proxy_url {
+        if !proxy.trim().is_empty() {
+            cmd.args(["-x", proxy.trim()]);
+        }
+    }
+    cmd.arg(&url);
+
+    let output = cmd.output().map_err(|e| format!("本机 curl 请求启动失败: {e}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "本机直连请求失败: {}",
+            String::from_utf8_lossy(&output.stderr)
+        ));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).to_string())
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -348,7 +474,9 @@ pub fn run() {
             check_local_tools,
             crawl_single_track,
             slice_stream_tracks,
-            read_local_file_bytes
+            read_local_file_bytes,
+            fetch_youtube_subtitles,
+            local_http_get
         ])
         .run(tauri::generate_context!())
         .expect("error while running Honey & Starlight Studio");

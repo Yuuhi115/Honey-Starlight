@@ -23,7 +23,7 @@ docker stats --no-stream
 
 API 容器启动时执行 `alembic upgrade head`，然后按邮箱幂等引导管理员账号。可在首次登录后从部署配置移除引导邮箱和密码，更新现有密码请使用改密接口。数据库、Redis 和 API 仅在 Compose 网络内监听。按契约提供 HTTP 直连，在私有网络或受信任的 IP 范围开放 Nginx 端口。需要跨公网使用时可绑定内网并接入 HTTPS 反向代理，避免凭据经过明文网络。
 
-PostgreSQL、Redis、API 和 Nginx 的内存上限分别为 384、96、384 和 64 MiB，默认 1 个 API worker。用 `docker stats` 检查目标机器上的空闲和上传峰值，PRD 的空闲目标为 900 MB。Redis 使用 64 MiB `allkeys-lru`，被淘汰的会话需要重新登录。API 与 Nginx 的访问日志默认关闭，减少 URL 中的媒体票据进入日志的机会。代理网段冲突时，可在 `.env` 同时配置 `PROXY_SUBNET` 与该网段内的 `NGINX_PRIVATE_IP`。
+PostgreSQL、Redis、API 和 Nginx 的内存上限分别为 384、96、384 和 64 MiB，默认 1 个 API worker。用 `docker stats` 检查目标机器上的空闲和上传峰值，PRD 的空闲目标为 900 MB。Redis 使用 64 MiB `allkeys-lru`，被淘汰的会话需要重新登录。API 与 Nginx 的访问日志默认关闭，减少 URL 中的媒体票据进入日志的机会。Nginx 默认代理地址为 `172.29.217.10`。若代理网段冲突，或现有 `.env` 仍配置旧地址，请更新 `NGINX_PRIVATE_IP` 与该地址所属的 `PROXY_SUBNET`。
 
 ### 2 GB Swap
 
@@ -41,7 +41,7 @@ swapon --show
 
 ### 备份和恢复
 
-在 Linux shell 中执行。备份窗口暂停 Nginx/API，确保数据库记录与磁盘媒体来自同一状态。备份包含 PostgreSQL 自定义格式转储，以及 `audio`、`covers`、`theme` 的归档。另行安全保管部署配置和签名密钥。
+在 Linux shell 中执行。备份窗口暂停 Nginx/API，确保数据库记录与磁盘媒体来自同一状态。备份包含 PostgreSQL 自定义格式转储，以及 `audio`、`covers`、`images`、`theme` 的归档。另行安全保管部署配置和签名密钥。
 
 ~~~sh
 compose() { docker compose --env-file deploy/.env -f deploy/docker-compose.yml "$@"; }
@@ -50,7 +50,7 @@ mkdir -p backups
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 compose stop nginx api
 compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "backups/$stamp.pg"
-compose run --rm --no-deps -T --entrypoint tar api -C /app/storage -czf - audio covers theme > "backups/$stamp.media.tgz"
+compose run --rm --no-deps -T --entrypoint tar api -C /app/storage -czf - audio covers images theme > "backups/$stamp.media.tgz"
 compose up -d
 ~~~
 

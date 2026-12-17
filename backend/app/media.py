@@ -5,10 +5,11 @@ import tempfile
 import time
 import warnings
 import wave
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from threading import BoundedSemaphore
+from urllib.parse import quote
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Request
@@ -20,9 +21,10 @@ from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 
 from .config import Settings
-from .dependencies import AppSettings, CurrentUser, DB, active_user
+from .dependencies import AppSettings, BearerCredentials, CurrentUser, DB, active_user, current_user
 from .errors import APIError
 from .models import Track, User, utc_timestamp
+from .schemas import AssetKind
 from .security import decode_token, encode_token
 
 router = APIRouter(tags=["media"])
@@ -36,8 +38,11 @@ AUDIO_TYPES = {
     ".ogg": "audio/ogg", ".flac": "audio/flac", ".wav": "audio/wav",
 }
 IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
+ASSET_URL_PREFIX = "/api/v1/media/assets/"
+THEME_ASSET_DIRECTORIES = frozenset({"theme", "images"})
+IMAGE_DIRECTORIES = THEME_ASSET_DIRECTORIES | {"covers"}
 Image.MAX_IMAGE_PIXELS = 16_000_000
-cover_slots = BoundedSemaphore(1)
+image_slots = BoundedSemaphore(1)
 
 
 def storage_path(root: Path, relative: str) -> Path:
@@ -137,27 +142,45 @@ def audio_duration(path: Path) -> int:
         raise APIError(400, "无法读取音频时长，请检查文件或提供 duration_sec") from exc
 
 
-def save_cover(file: UploadFile, stage: Path):
+@contextmanager
+def open_uploaded_image(file: UploadFile):
     if Path(file.filename).suffix.lower() not in IMAGE_TYPES:
-        raise APIError(400, "封面仅支持 PNG、JPG 和 WebP")
+        raise APIError(400, "图片仅支持 PNG、JPG 和 WebP")
+    with image_slots, warnings.catch_warnings():
+        warnings.simplefilter("error", Image.DecompressionBombWarning)
+        try:
+            with Image.open(file.file, formats=("PNG", "JPEG", "WEBP")) as source:
+                ImageOps.exif_transpose(source, in_place=True)
+                yield source
+        except (Image.DecompressionBombError, Image.DecompressionBombWarning) as exc:
+            raise APIError(413, "图片像素尺寸超出限制") from exc
+        except (OSError, ValueError, SyntaxError) as exc:
+            if isinstance(exc, OSError) and exc.errno is not None:
+                raise  # Preserve operating system errors such as a full storage volume.
+            raise APIError(400, "无法读取图片") from exc
+
+
+def save_cover(file: UploadFile, stage: Path):
     marker = uuid4().hex
     thumb = stage / f"thumb_{marker}.webp"
     full = stage / f"full_{marker}.jpg"
-    try:
-        with cover_slots, warnings.catch_warnings():
-            warnings.simplefilter("error", Image.DecompressionBombWarning)
-            with Image.open(file.file, formats=("PNG", "JPEG", "WEBP")) as source:
-                ImageOps.exif_transpose(source, in_place=True)
-                image = source.convert("RGB")
-                image.thumbnail((1600, 1600), Image.Resampling.LANCZOS)
-                image.save(full, "JPEG", quality=88, optimize=True)
-                image.thumbnail((320, 320), Image.Resampling.LANCZOS)
-                image.save(thumb, "WEBP", quality=83)
-    except (Image.DecompressionBombError, Image.DecompressionBombWarning) as exc:
-        raise APIError(413, "封面像素尺寸超出限制") from exc
-    except (OSError, ValueError, SyntaxError) as exc:
-        raise APIError(400, "无法读取封面图片") from exc
+    with open_uploaded_image(file) as source:
+        with source.convert("RGB") as image:
+            image.thumbnail((1600, 1600), Image.Resampling.LANCZOS)
+            image.save(full, "JPEG", quality=88, optimize=True)
+            image.thumbnail((320, 320), Image.Resampling.LANCZOS)
+            image.save(thumb, "WEBP", quality=83)
     return thumb, full
+
+
+def save_theme_image(file: UploadFile, stage: Path, kind: AssetKind) -> Path:
+    path = stage / f"{kind}_{uuid4().hex}.webp"
+    with open_uploaded_image(file) as source:
+        mode = "RGBA" if source.has_transparency_data else "RGB"
+        with source.convert(mode) as image:
+            image.thumbnail((1920, 1920), Image.Resampling.LANCZOS)
+            image.save(path, "WEBP", quality=85, method=4)
+    return path
 
 
 def media_stage(settings: Settings):
@@ -287,20 +310,33 @@ def stream(track_id: UUID, request: Request, db: DB, settings: AppSettings, tick
         raise
 
 
-@router.get("/media/assets/{asset_path:path}")
-def asset(asset_path: str, db: DB, settings: AppSettings, ticket: str = ""):
-    claims = decode_token(ticket, settings, "asset")
-    active_user(db.get(User, UUID(claims["sub"])))
-    path = storage_path(settings.storage_root, asset_path)
-    requested = PurePosixPath(asset_path)
-    relative = path.relative_to(settings.storage_root.resolve())
-    if (not requested.parts or requested.parts[0] not in {"covers", "theme"}
-            or relative.parts[0] != requested.parts[0]
-            or any(part.startswith(".") for part in relative.parts)):
+def asset_url(path: str | None) -> str | None:
+    return ASSET_URL_PREFIX + quote(path) if path is not None else None
+
+
+def image_asset(root: Path, relative: str, *, directories=IMAGE_DIRECTORIES) -> tuple[Path, str]:
+    parts = relative.split("/")
+    if (len(parts) < 2 or parts[0] not in directories
+            or any(not part or part.startswith(".") for part in parts)
+            or any(ord(char) < 32 or char in "%?#" for char in relative)):
+        raise APIError(404, "图片不存在")
+    path = storage_path(root, relative)
+    if path.relative_to(root.resolve()).as_posix() != relative:
         raise APIError(404, "图片不存在")
     mime = IMAGE_TYPES.get(path.suffix.lower())
     if mime is None or not path.is_file():
         raise APIError(404, "图片不存在")
+    return path, mime
+
+
+@router.get("/media/assets/{asset_path:path}")
+def asset(asset_path: str, db: DB, settings: AppSettings, credentials: BearerCredentials, ticket: str = ""):
+    if ticket:
+        claims = decode_token(ticket, settings, "asset")
+        active_user(db.get(User, UUID(claims["sub"])))
+    else:
+        current_user(db, settings, credentials)
+    path, mime = image_asset(settings.storage_root, asset_path)
     return FileResponse(path, media_type=mime, headers={
         "Cache-Control": "private, max-age=604800, immutable",
         "Referrer-Policy": "no-referrer",

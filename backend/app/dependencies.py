@@ -11,6 +11,7 @@ from .errors import APIError
 from .models import User
 
 bearer = HTTPBearer(auto_error=False)
+BearerCredentials = Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]
 
 
 def get_db(request: Request) -> Iterator[Session]:
@@ -36,7 +37,7 @@ def active_user(user: User | None) -> User:
 
 def current_user(
     db: DB, settings: AppSettings,
-    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+    credentials: BearerCredentials,
 ) -> User:
     from .security import decode_token
 

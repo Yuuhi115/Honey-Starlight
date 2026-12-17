@@ -1,10 +1,12 @@
 import React, { useState } from "react";
 import {
   Disc3,
+  FileText,
   KeyRound,
   LayoutDashboard,
   LogOut,
   Music2,
+  Palette,
   ShieldCheck,
   Youtube,
 } from "lucide-react";
@@ -13,17 +15,21 @@ import { AlbumsPage } from "./pages/AlbumsPage";
 import { CrawlerPage } from "./pages/CrawlerPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { InvitesUsersPage } from "./pages/InvitesUsersPage";
+import { LyricsPage } from "./pages/LyricsPage";
+import { ThemeConfigPage } from "./pages/ThemeConfigPage";
 import { TracksPage } from "./pages/TracksPage";
 import { AdminAuthProvider, useAdminAuth } from "./state/AdminAuthContext";
 import { ToastProvider } from "./state/ToastContext";
 
-type AdminTab = "dashboard" | "tracks" | "crawler" | "albums" | "invites";
+type AdminTab = "dashboard" | "tracks" | "crawler" | "lyrics" | "albums" | "theme" | "invites";
 
 const NAV_ITEMS: { id: AdminTab; label: string; icon: React.ReactNode }[] = [
   { id: "dashboard", label: "系统总览", icon: <LayoutDashboard size={16} /> },
   { id: "tracks", label: "曲库管理", icon: <Music2 size={16} /> },
   { id: "crawler", label: "本地采集与切片", icon: <Youtube size={16} /> },
+  { id: "lyrics", label: "歌词工作室", icon: <FileText size={16} /> },
   { id: "albums", label: "专辑管理", icon: <Disc3 size={16} /> },
+  { id: "theme", label: "客户端外观", icon: <Palette size={16} /> },
   { id: "invites", label: "邀请码与用户", icon: <KeyRound size={16} /> },
 ];
 
@@ -83,7 +89,9 @@ const AdminWorkspace: React.FC = () => {
         {tab === "dashboard" && <DashboardPage />}
         {tab === "tracks" && <TracksPage />}
         {tab === "crawler" && <CrawlerPage />}
+        {tab === "lyrics" && <LyricsPage />}
         {tab === "albums" && <AlbumsPage />}
+        {tab === "theme" && <ThemeConfigPage />}
         {tab === "invites" && <InvitesUsersPage />}
       </main>
     </div>

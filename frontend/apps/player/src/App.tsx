@@ -13,6 +13,7 @@ import { SearchResultsPage } from "./pages/SearchResultsPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { AuthProvider, useAuth } from "./state/AuthContext";
 import { PlayerProvider } from "./state/PlayerContext";
+import { RemoteThemeProvider } from "./state/RemoteThemeContext";
 import { SettingsProvider } from "./state/SettingsContext";
 import { ToastProvider, useToast } from "./state/ToastContext";
 
@@ -133,9 +134,11 @@ const AuthenticatedApp: React.FC = () => {
 const RootGate: React.FC = () => {
   const { isAuthenticated } = useAuth();
   return isAuthenticated ? (
-    <PlayerProvider>
-      <AuthenticatedApp />
-    </PlayerProvider>
+    <RemoteThemeProvider>
+      <PlayerProvider>
+        <AuthenticatedApp />
+      </PlayerProvider>
+    </RemoteThemeProvider>
   ) : (
     <AuthScreen />
   );

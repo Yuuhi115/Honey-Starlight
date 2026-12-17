@@ -55,7 +55,7 @@ services:
       BOOTSTRAP_ADMIN_NICKNAME: ${BOOTSTRAP_ADMIN_NICKNAME:-Admin}
       CORS_ORIGINS: ${CORS_ORIGINS:-}
       API_WORKERS: ${API_WORKERS:-1}
-      FORWARDED_ALLOW_IPS: ${NGINX_PRIVATE_IP:-172.29.217.2}
+      FORWARDED_ALLOW_IPS: ${NGINX_PRIVATE_IP:-172.29.217.10}
     mem_limit: 384m
     init: true
     volumes:
@@ -91,7 +91,7 @@ services:
       retries: 5
     networks:
       proxy:
-        ipv4_address: ${NGINX_PRIVATE_IP:-172.29.217.2}
+        ipv4_address: ${NGINX_PRIVATE_IP:-172.29.217.10}
 
 networks:
   database:

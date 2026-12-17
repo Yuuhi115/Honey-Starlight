@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import admin, auth, catalog, collection, media
+from . import admin, auth, catalog, collection, lyrics, media, theme
 from .config import Settings
 from .db import database_engine, session_factory
 from .errors import install_error_handlers
@@ -30,7 +30,7 @@ def create_app(settings: Settings | None = None, *, cache=None, engine=None):
         cache = MemorySessions() if settings.redis_backend == "memory" else RedisSessions(settings.redis_url)
 
     def initialize():
-        for name in ("audio", "covers", "theme", ".staging"):
+        for name in {"audio", ".staging"} | media.IMAGE_DIRECTORIES:
             (settings.storage_root / name).mkdir(parents=True, exist_ok=True)
         with sessions() as db:
             auth.bootstrap_admin(db, settings)
@@ -74,6 +74,6 @@ def create_app(settings: Settings | None = None, *, cache=None, engine=None):
             "server_time": utc_timestamp(utcnow()),
         }
 
-    for router in (auth.router, catalog.router, collection.router, media.router, admin.router):
+    for router in (auth.router, catalog.router, collection.router, media.router, admin.router, lyrics.router, theme.router):
         app.include_router(router, prefix=PREFIX)
     return app

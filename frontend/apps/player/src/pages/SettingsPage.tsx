@@ -1,13 +1,15 @@
 import React, { useState } from "react";
 import type { CachePolicy, MotionLevel, ThemeMode, UserProfile } from "@honey-starlight/shared";
-import { CheckCircle2, Globe, LogOut, Save } from "lucide-react";
+import { CheckCircle2, Globe, LogOut, RefreshCw, Save } from "lucide-react";
 import { useAuth } from "../state/AuthContext";
+import { useRemoteTheme } from "../state/RemoteThemeContext";
 import { useSettings } from "../state/SettingsContext";
 import { useToast } from "../state/ToastContext";
 
 export const SettingsPage: React.FC = () => {
   const { api, user, setUser, serverUrl, setServerUrl, logout } = useAuth();
   const { settings, updateSettings } = useSettings();
+  const { refreshRemoteTheme } = useRemoteTheme();
   const { notify } = useToast();
 
   const [urlInput, setUrlInput] = useState(serverUrl);
@@ -60,7 +62,19 @@ export const SettingsPage: React.FC = () => {
       <h1 className="text-xl font-semibold text-[var(--text-primary)]">设置与偏好</h1>
 
       <section className="hs-glass space-y-4 rounded-2xl p-5">
-        <h2 className="text-sm font-semibold text-[var(--text-primary)]">外观与动效</h2>
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-semibold text-[var(--text-primary)]">外观与动效</h2>
+          <button
+            type="button"
+            onClick={async () => {
+              await refreshRemoteTheme();
+              notify("已同步最新云端背景与主题配置", "success");
+            }}
+            className="flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1 text-[11px] text-[var(--accent-honey)] hover:bg-[var(--accent-honey-soft)]"
+          >
+            <RefreshCw size={11} /> 同步云端外观
+          </button>
+        </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
           <div>

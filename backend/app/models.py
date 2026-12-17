@@ -3,7 +3,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import (
     BigInteger, Boolean, CheckConstraint, Date, DateTime, Enum, ForeignKey,
-    Index, Integer, String, Text, false, func, true,
+    Float, Index, Integer, JSON, String, Text, false, func, true,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from sqlalchemy.types import TypeDecorator
@@ -174,3 +174,45 @@ class PlayHistory(HasID, Base):
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     track_id: Mapped[UUID] = mapped_column(ForeignKey("tracks.id", ondelete="CASCADE"), index=True)
     played_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, server_default=func.now())
+
+
+class TrackLyrics(Base):
+    __tablename__ = "track_lyrics"
+    __table_args__ = (
+        CheckConstraint("source IN ('lrclib', 'youtube_sub', 'netease', 'manual')", name="lyrics_source"),
+        CheckConstraint("offset_ms BETWEEN -60000 AND 60000", name="lyrics_offset"),
+    )
+
+    track_id: Mapped[UUID] = mapped_column(ForeignKey("tracks.id", ondelete="CASCADE"), primary_key=True)
+    offset_ms: Mapped[int] = mapped_column(Integer, server_default="0")
+    source: Mapped[str] = mapped_column(String(32))
+    lines_json: Mapped[list[dict]] = mapped_column(JSON)
+    has_translation: Mapped[bool] = mapped_column(Boolean, server_default=false())
+    has_romaji: Mapped[bool] = mapped_column(Boolean, server_default=false())
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utcnow, server_default=func.now(), onupdate=utcnow
+    )
+
+
+class ClientThemeConfig(Base):
+    __tablename__ = "client_theme_config"
+    __table_args__ = (
+        CheckConstraint("id = 1", name="theme_singleton"),
+        CheckConstraint("backdrop_blur_px BETWEEN 0 AND 40", name="theme_blur"),
+        CheckConstraint("backdrop_opacity BETWEEN 0 AND 0.9", name="theme_opacity"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False, server_default="1")
+    app_name: Mapped[str] = mapped_column(String(120), server_default="Honey & Starlight")
+    hero_title: Mapped[str] = mapped_column(String(200), server_default="Midnight Singing Stream")
+    hero_subtitle: Mapped[str] = mapped_column(String(300), server_default="在深夜星光与蜂蜜旋律里慢慢听歌")
+    hero_image_path: Mapped[str | None] = mapped_column(String(500))
+    backdrop_image_dark_path: Mapped[str | None] = mapped_column(String(500))
+    backdrop_image_light_path: Mapped[str | None] = mapped_column(String(500))
+    backdrop_blur_px: Mapped[int] = mapped_column(Integer, server_default="18")
+    backdrop_opacity: Mapped[float] = mapped_column(Float, server_default="0.35")
+    accent_honey_dark: Mapped[str] = mapped_column(String(16), server_default="#F5B041")
+    accent_honey_light: Mapped[str] = mapped_column(String(16), server_default="#D48817")
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utcnow, server_default=func.now(), onupdate=utcnow
+    )

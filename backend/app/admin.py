@@ -16,7 +16,9 @@ from .catalog import (
 )
 from .dependencies import Admin, AppSettings, DB, require_admin
 from .errors import APIError
-from .media import AUDIO_LIMIT, COVER_LIMIT, commit_storage, media_stage, save_audio, save_cover, uploaded_form
+from .media import (
+    AUDIO_LIMIT, COVER_LIMIT, IMAGE_DIRECTORIES, commit_storage, media_stage, save_audio, save_cover, uploaded_form,
+)
 from .models import Album, InviteCode, Track, TrackAlias, User, utc_timestamp, utcnow
 from .schemas import (
     AlbumCreate, AlbumUpdate, AliasUpdate, Category, Duration, InviteCreate, Page, PageSize,
@@ -304,5 +306,5 @@ def system_stats(db: DB, settings: AppSettings):
         "album_count": db.scalar(select(func.count()).select_from(Album)),
         "user_count": db.scalar(select(func.count()).select_from(User)),
         "audio_bytes": disk_bytes(root / "audio"),
-        "image_bytes": disk_bytes(root / "covers") + disk_bytes(root / "theme"),
+        "image_bytes": sum(disk_bytes(root / directory) for directory in IMAGE_DIRECTORIES),
     }

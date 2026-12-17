@@ -176,23 +176,24 @@
   - 后端同步更新曲目 `has_lyrics` 标记，返回保存后的完整歌词对象。
 - `DELETE /api/v1/admin/tracks/{track_id}/lyrics`（仅管理员）→ `204` 并置 `has_lyrics = false`。
 - `GET /api/v1/admin/lyrics/search?title=<title>&artist=<original_artist>&provider=all`（仅管理员）：
-  - 服务端代理聚合查询 `LRCLIB` 与公开歌词源（`provider`: `all` | `lrclib` | `netease`），返回候选列表：
+  - 服务端代理聚合查询公开歌词源（`provider`: `all` | `netease` | `lrclib`，`all` 时**优先网易云**（自动解析原文 `lrc` + 中文译文 `tlyric` + 罗马音 `romalrc` 三轨），其次 `LRCLIB`；单源超时或失败自动降级，不阻塞另一源），返回候选列表：
     ```json
     {
       "items": [
         {
-          "provider": "lrclib",
+          "provider": "netease",
           "title": "...",
           "artist": "...",
           "duration_sec": 240,
           "synced": true,
           "has_translation": true,
+          "has_romaji": true,
           "lines": []
         }
       ]
     }
     ```
-  - *注：YouTube 字幕提取由管理员端本地 `yt-dlp --write-subs` 完成，直接导入编辑器。*
+  - *注：YouTube 字幕提取由管理员端本地 `yt-dlp --write-subs` 完成；管理员端同时内置「本机直连搜索（LRCLIB / 网易云）」兜底，可直接走本机网络或代理并导入同一编辑器。*
 
 ---
 
@@ -205,7 +206,8 @@
   "hero_title": "Midnight Singing Stream",
   "hero_subtitle": "在深夜星光与蜂蜜旋律里慢慢听歌",
   "hero_image_url": "/api/v1/media/assets/theme/hero_xxx.webp",
-  "backdrop_image_url": "/api/v1/media/assets/theme/backdrop_xxx.webp",
+  "backdrop_image_dark_url": "/api/v1/media/assets/theme/backdrop_dark_xxx.webp",
+  "backdrop_image_light_url": "/api/v1/media/assets/theme/backdrop_light_xxx.webp",
   "backdrop_blur_px": 18,
   "backdrop_opacity": 0.35,
   "accent_honey_dark": "#F5B041",
@@ -215,11 +217,11 @@
 ```
 
 ### 接口清单
-- `GET /api/v1/config/client-theme`（需鉴权）：用户端与管理员端拉取当前生效主题与背景配置。
-- `PUT /api/v1/admin/config/client-theme`（仅管理员）：更新文案、背景图路径、模糊度（`0~40`）、透明度（`0.0~0.9`）与强调色。
+- `GET /api/v1/config/client-theme`（需鉴权）：用户端与管理员端拉取当前生效主题与背景配置。图片 URL 为相对路径 `/api/v1/media/assets/...`（或 `null` 表示回退默认渐变），前端渲染时附加 `?ticket=<media_ticket>`。
+- `PUT /api/v1/admin/config/client-theme`（仅管理员）：更新文案、`hero_image_url`、`backdrop_image_dark_url`、`backdrop_image_light_url`（均可传 `null` 清空恢复默认）、模糊度（`0~40`）、透明度（`0.0~0.9`）与深/浅模式强调色。
 - `POST /api/v1/admin/assets/upload`（仅管理员，`multipart/form-data`）：
-  - 字段：`kind`（`"backdrop"` | `"hero"` | `"album_cover"` | `"track_cover"`），`file`（PNG/JPG/WebP，≤ 10MB）。
-  - 服务端使用 Pillow 自动生成优化后的 WebP（封面额外生成缩略图 `thumb_*.webp` 与高清图 `full_*.jpg`），返回 `{ "asset_url": "...", "thumb_url": "...", "full_url": "..." }`。
+  - 字段：`kind`（`"backdrop_dark"` | `"backdrop_light"` | `"backdrop"` | `"hero"` | `"album_cover"` | `"track_cover"`），`file`（PNG/JPG/WebP，≤ 10MB）。
+  - 服务端使用 Pillow 自动生成优化后的 WebP（封面额外生成缩略图 `thumb_*.webp` 与高清图 `full_*.jpg`），返回 `{ "asset_url": "...", "thumb_url": "...", "full_url": "..." }`（非封面素材 `thumb_url` / `full_url` 可为 `null` 或同 `asset_url`）。
 
 ---
 

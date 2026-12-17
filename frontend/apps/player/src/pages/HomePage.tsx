@@ -10,6 +10,7 @@ import { Disc3, Play, RefreshCw, Shuffle } from "lucide-react";
 import { TrackRow } from "../components/TrackRow";
 import { useAuth } from "../state/AuthContext";
 import { usePlayer } from "../state/PlayerContext";
+import { useRemoteTheme } from "../state/RemoteThemeContext";
 
 interface HomePageProps {
   onOpenAlbum: (albumId: string) => void;
@@ -19,6 +20,8 @@ interface HomePageProps {
 export const HomePage: React.FC<HomePageProps> = ({ onOpenAlbum, onAddToPlaylist }) => {
   const { api } = useAuth();
   const { playTrack } = usePlayer();
+  const { themeConfig } = useRemoteTheme();
+  const heroImageUrl = api.resolveAssetUrl(themeConfig.hero_image_url);
   const [latestTracks, setLatestTracks] = useState<TrackSummary[]>([]);
   const [albums, setAlbums] = useState<AlbumSummary[]>([]);
   const [recentTracks, setRecentTracks] = useState<TrackSummary[]>([]);
@@ -83,16 +86,27 @@ export const HomePage: React.FC<HomePageProps> = ({ onOpenAlbum, onAddToPlaylist
   return (
     <div className="space-y-8 pb-6">
       <section className="relative overflow-hidden rounded-3xl border border-[var(--border-subtle)] bg-gradient-to-br from-[#162044] via-[#121933] to-[#2a1f2d] p-7 shadow-xl">
+        {heroImageUrl && (
+          <>
+            <img
+              src={heroImageUrl}
+              alt={themeConfig.hero_title}
+              className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-55"
+            />
+            <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#0b1020]/90 via-[#0b1020]/65 to-[#0b1020]/30" />
+          </>
+        )}
         <div className="pointer-events-none absolute -right-12 -top-12 h-56 w-56 rounded-full bg-[var(--accent-honey)]/20 blur-3xl" />
         <div className="relative z-10 max-w-xl">
           <span className="inline-block rounded-full bg-[var(--accent-honey-soft)] px-3 py-1 text-[11px] font-medium text-[var(--accent-honey)]">
-            Honey &amp; Starlight · HACHI
+            {themeConfig.app_name || "Honey & Starlight"} · HACHI
           </span>
           <h1 className="mt-3 text-2xl font-bold tracking-wide text-[#f4f6fb]">
-            Midnight Singing Stream
+            {themeConfig.hero_title || "Midnight Singing Stream"}
           </h1>
           <p className="mt-2 text-xs leading-relaxed text-[#c6d0eb]">
-            在深夜星光与暖琥珀蜂蜜旋律里慢慢听歌。全部曲库支持本地离线缓存与无损进度拖拽。
+            {themeConfig.hero_subtitle ||
+              "在深夜星光与暖琥珀蜂蜜旋律里慢慢听歌。全部曲库支持本地离线缓存与无损进度拖拽。"}
           </p>
           <div className="mt-5 flex flex-wrap gap-3">
             <button

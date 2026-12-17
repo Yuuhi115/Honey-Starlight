@@ -10,11 +10,11 @@ import {
   Play,
   SkipBack,
   SkipForward,
-  Sparkles,
 } from "lucide-react";
 import { useAuth } from "../state/AuthContext";
 import { usePlayer } from "../state/PlayerContext";
 import { useSettings } from "../state/SettingsContext";
+import { SyncedLyricsPanel } from "./SyncedLyricsPanel";
 
 export const FullscreenPlayer: React.FC = () => {
   const { api } = useAuth();
@@ -169,33 +169,11 @@ export const FullscreenPlayer: React.FC = () => {
           </div>
         </div>
 
-        <div className="hs-glass flex h-96 flex-col items-center justify-center rounded-3xl p-8 text-center">
-          <Sparkles size={26} className="mb-3 text-[var(--accent-honey)]" />
-          {currentTrack.lyrics_supported ? (
-            <>
-              <p className="text-base font-medium text-[var(--text-primary)]">
-                双语同步歌词 · M2 即将上线
-              </p>
-              <p className="mt-2 max-w-sm text-xs leading-relaxed text-[var(--text-secondary)]">
-                该曲目属于 Original / Cover 歌词支持范围。M2 阶段将接入日文原文 + 中文译文 + 可选罗马音同步滚动歌词。
-              </p>
-            </>
-          ) : (
-            <>
-              <p className="text-base font-medium text-[var(--text-primary)]">
-                现场 / 歌回版纯氛围聆听模式
-              </p>
-              <p className="mt-2 max-w-sm text-xs leading-relaxed text-[var(--text-secondary)]">
-                依据 v1 规划，歌回切片与现场录音版本暂不启用歌词时间轴匹配，愿你在深夜星光里静静听歌。
-              </p>
-            </>
-          )}
-          {currentTrack.notes && (
-            <p className="mt-5 rounded-xl bg-[var(--bg-elevated)] px-4 py-2 text-xs text-[var(--text-secondary)]">
-              备注：{currentTrack.notes}
-            </p>
-          )}
-        </div>
+        <SyncedLyricsPanel
+          track={currentTrack}
+          currentTimeSec={currentTime}
+          onSeekSec={seek}
+        />
       </main>
     </div>
   );

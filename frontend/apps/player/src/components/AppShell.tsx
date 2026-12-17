@@ -18,6 +18,7 @@ import {
 import { desktopWindowAction, isTauriRuntime } from "../lib/desktop";
 import { useAuth } from "../state/AuthContext";
 import { usePlayer } from "../state/PlayerContext";
+import { useRemoteTheme } from "../state/RemoteThemeContext";
 import { FullscreenPlayer } from "./FullscreenPlayer";
 import { MiniPlayer } from "./MiniPlayer";
 
@@ -62,10 +63,16 @@ export const AppShell: React.FC<AppShellProps> = ({
   onSearchSubmit,
   children,
 }) => {
-  const { user, isOffline } = useAuth();
+  const { api, user, isOffline } = useAuth();
   const { queue, currentTrack, queueOpen, setQueueOpen, playTrack, removeFromQueue } = usePlayer();
+  const { themeConfig, resolvedMode } = useRemoteTheme();
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const tauri = isTauriRuntime();
+  const backdropUrl = api.resolveAssetUrl(
+    resolvedMode === "dark"
+      ? themeConfig.backdrop_image_dark_url
+      : themeConfig.backdrop_image_light_url
+  );
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -80,6 +87,17 @@ export const AppShell: React.FC<AppShellProps> = ({
 
   return (
     <div className="hs-ambient-canvas relative flex h-full w-full flex-col overflow-hidden">
+      {backdropUrl && (
+        <div
+          className="pointer-events-none absolute inset-0 z-0 bg-cover bg-center transition-all duration-700"
+          style={{
+            backgroundImage: `url(${backdropUrl})`,
+            opacity: themeConfig.backdrop_opacity,
+            filter: `blur(${themeConfig.backdrop_blur_px}px)`,
+            transform: "scale(1.06)",
+          }}
+        />
+      )}
       <div className="hs-grain-overlay" />
 
       <header
@@ -91,7 +109,7 @@ export const AppShell: React.FC<AppShellProps> = ({
             <Sparkles size={14} />
           </span>
           <span className="text-xs font-semibold tracking-wide text-[var(--text-primary)]">
-            Honey &amp; Starlight
+            {themeConfig.app_name || "Honey & Starlight"}
           </span>
         </div>
 
