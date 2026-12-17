@@ -34,6 +34,7 @@ export const SyncedLyricsPanel: React.FC<SyncedLyricsPanelProps> = ({
   const [fontSize, setFontSize] = useState<FontSize>("md");
   const [localOffsetMs, setLocalOffsetMs] = useState(0);
 
+  const listRef = useRef<HTMLDivElement | null>(null);
   const activeRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
@@ -66,7 +67,21 @@ export const SyncedLyricsPanel: React.FC<SyncedLyricsPanelProps> = ({
   );
 
   useEffect(() => {
-    activeRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    const container = listRef.current;
+    const target = activeRef.current;
+    if (!container || !target) return;
+    const containerRect = container.getBoundingClientRect();
+    const targetRect = target.getBoundingClientRect();
+    const nextTop =
+      container.scrollTop +
+      (targetRect.top - containerRect.top) -
+      container.clientHeight / 2 +
+      targetRect.height / 2;
+    const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
+    container.scrollTo({
+      top: Math.max(0, Math.min(nextTop, maxScroll)),
+      behavior: "smooth",
+    });
   }, [activeIdx]);
 
   if (!track.lyrics_supported) {
@@ -110,7 +125,10 @@ export const SyncedLyricsPanel: React.FC<SyncedLyricsPanelProps> = ({
 
   return (
     <div className="hs-glass flex h-[430px] flex-col overflow-hidden rounded-3xl">
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-6 py-16 text-center">
+      <div
+        ref={listRef}
+        className="relative min-h-0 flex-1 space-y-3 overflow-y-auto px-6 pt-20 pb-28 text-center"
+      >
         {lyrics.lines.map((line, idx) => {
           const isActive = idx === activeIdx;
           return (

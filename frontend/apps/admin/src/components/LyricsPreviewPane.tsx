@@ -15,10 +15,25 @@ export const LyricsPreviewPane: React.FC<LyricsPreviewPaneProps> = ({
   onSeekMs,
 }) => {
   const activeIdx = findActiveLyricIndex(lines, currentTimeMs, offsetMs);
+  const listRef = useRef<HTMLDivElement | null>(null);
   const activeRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
-    activeRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    const container = listRef.current;
+    const target = activeRef.current;
+    if (!container || !target) return;
+    const containerRect = container.getBoundingClientRect();
+    const targetRect = target.getBoundingClientRect();
+    const nextTop =
+      container.scrollTop +
+      (targetRect.top - containerRect.top) -
+      container.clientHeight / 2 +
+      targetRect.height / 2;
+    const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
+    container.scrollTo({
+      top: Math.max(0, Math.min(nextTop, maxScroll)),
+      behavior: "smooth",
+    });
   }, [activeIdx]);
 
   return (
@@ -35,7 +50,10 @@ export const LyricsPreviewPane: React.FC<LyricsPreviewPaneProps> = ({
           暂无歌词行，请先检索或添加
         </div>
       ) : (
-        <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto py-8 text-center">
+        <div
+          ref={listRef}
+          className="relative min-h-0 flex-1 space-y-2.5 overflow-y-auto pt-10 pb-20 text-center"
+        >
           {lines.map((line, idx) => {
             const active = idx === activeIdx;
             return (

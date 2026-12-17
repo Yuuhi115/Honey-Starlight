@@ -43,6 +43,35 @@ def test_upgrade_0001_preserves_all_m1_tables_and_records(settings):
                 "offset_ms": 0, "source": "manual", "lines": [{"time_ms": 0, "text": "首行"}],
             }).status_code == 200
             assert client.get(f"{route}/lyrics", headers=auth).json()["has_lyrics"] is True
+            with engine.begin() as conn:
+                command.upgrade(migration_config(conn), "head")
             assert client.get(f"{API}/config/client-theme", headers=auth).json()["backdrop_blur_px"] == 18
+    finally:
+        engine.dispose()
+
+
+def test_upgrade_0002_adds_overlay_defaults_and_preserves_custom_theme():
+    engine = database_engine("sqlite:///:memory:")
+    try:
+        with engine.begin() as conn:
+            config = migration_config(conn)
+            command.upgrade(config, "0002")
+            conn.exec_driver_sql("""
+                UPDATE client_theme_config
+                SET hero_title = 'Custom Hero', hero_image_path = 'theme/hero_existing.webp',
+                    backdrop_opacity = 0.72, accent_honey_light = '#ABC123'
+                WHERE id = 1
+            """)
+            query = "SELECT * FROM client_theme_config"
+            original = dict(conn.exec_driver_sql(query).mappings().one())
+
+            command.upgrade(config, "0003")
+            assert MigrationContext.configure(conn).get_current_revision() == "0003"
+            assert dict(conn.exec_driver_sql(query).mappings().one()) == {
+                **original, "hero_overlay_color": "dark", "hero_overlay_opacity": 0.45,
+            }
+
+            command.downgrade(config, "0002")
+            assert dict(conn.exec_driver_sql(query).mappings().one()) == original
     finally:
         engine.dispose()

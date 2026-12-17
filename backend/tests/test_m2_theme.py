@@ -37,9 +37,23 @@ def test_config_defaults_and_permissions(client, app, admin, user, cover):
         "app_name": "Honey & Starlight", "hero_title": "Midnight Singing Stream",
         "hero_subtitle": "在深夜星光与蜂蜜旋律里慢慢听歌",
         "hero_image_url": None, "backdrop_image_dark_url": None, "backdrop_image_light_url": None,
+        "hero_overlay_color": "dark", "hero_overlay_opacity": 0.45,
         "backdrop_blur_px": 18, "backdrop_opacity": 0.35,
         "accent_honey_dark": "#F5B041", "accent_honey_light": "#D48817",
     }
+
+
+def test_hero_overlay_boundaries_and_partial_updates(client, admin, user):
+    for color, opacity in (("cream", 0.0), ("dark", 0.9)):
+        overlay = {"hero_overlay_color": color, "hero_overlay_opacity": opacity}
+        saved = client.put(EDIT, headers=headers(admin), json=overlay)
+        assert saved.status_code == 200, saved.text
+        assert {key: saved.json()[key] for key in overlay} == overlay
+        assert client.get(PUBLIC, headers=headers(user)).json() == saved.json()
+
+        partial = client.put(EDIT, headers=headers(admin), json={"backdrop_opacity": 0.2})
+        assert partial.status_code == 200
+        assert {key: partial.json()[key] for key in overlay} == overlay
 
 
 def test_dual_background_update_clear_and_cleanup(client, settings, admin, user, cover):
@@ -71,6 +85,9 @@ def test_dual_background_update_clear_and_cleanup(client, settings, admin, user,
 
 
 @pytest.mark.parametrize("patch", [
+    {"hero_overlay_color": "white"}, {"hero_overlay_color": None},
+    {"hero_overlay_opacity": -0.1}, {"hero_overlay_opacity": 0.95}, {"hero_overlay_opacity": None},
+    {"hero_overlay_opacity": "0.45"}, {"hero_overlay_opacity": True},
     {"backdrop_blur_px": -1}, {"backdrop_blur_px": 41}, {"backdrop_opacity": -0.1}, {"backdrop_opacity": 0.91},
     {"accent_honey_dark": "#ABGDEF"}, {"accent_honey_light": "#1234"}, {"app_name": None},
     {"unexpected": "field"}, {"hero_image_url": "https://example.com/api/v1/media/assets/theme/image.webp"},

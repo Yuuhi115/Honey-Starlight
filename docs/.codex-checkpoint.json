@@ -1,16 +1,16 @@
 ﻿{
-    "checkpoint_id":  "cli-31f24ddd-dd79-418e-9d30-59fc9d489fec",
+    "checkpoint_id":  "cli-9aef527f-49d8-4050-bc6f-6dddeb72c2d5",
     "session_id":  "01a27fdc-a067-7353-aa2f-2217e6322232",
     "cwd":  "E:\\hachi player",
     "source":  "cli",
     "action":  "reply",
     "profile":  "antigravity-dev",
-    "model":  "gpt-6.2-sol",
+    "model":  "gpt-6.3-astra",
     "reasoning_effort":  "high",
-    "prompt_preview":  "# Codex 派单任务书 — M2 歌词系统、远程客户端外观配置与部署配置修复 ## 1. 必读文档（严格对照实现，不得偏离契约） 开始编写任何代码前，请先阅读已更新的最新版本文档： - `docs/PRD.md`（M2 范围与约束） - `docs/API_CONTRACT.",
+    "prompt_preview":  "# Codex 派单任务书 — M2.1 Hero 遮罩配置扩展与 Dockerfile 镜像源优化 ## 1. 必读文档 - `docs/API_CONTRACT.md`（第 6 节最新 `ClientThemeConfig` 定义） ## 2. 本次明确要实现的后端与部署改动",
     "status":  "ok",
-    "duration_sec":  577.6,
+    "duration_sec":  128.1,
     "error":  "Reconnecting... 2/5 (unexpected status 403 Forbidden: \u003chtml\u003e\n  \u003chead\u003e\n    \u003cmeta name=\"viewport\" content=\"width=device-width, initial-scale=1\" /\u003e\n    \u003cstyle global\u003ebody{font-family:Arial,Helvetica,sans-serif}.container{align-items:center;display:flex;flex-direction:column;height:100%;justify-content:center;width:100%}@keyframes enlarge-appear{0%{opacity:0;transform:scale(75%) rotate(-90deg)}to{opac",
-    "full_log":  "e:\\hachi player\\docs\\tasks\\m2-backend-report.md",
-    "updated_at":  "2026-12-17T14:24:24.9669023Z"
+    "full_log":  "e:\\hachi player\\docs\\tasks\\m2-hero-overlay-report.md",
+    "updated_at":  "2026-12-17T16:39:56.8868935Z"
 }

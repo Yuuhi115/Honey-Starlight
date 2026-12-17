@@ -9,6 +9,8 @@ const DEFAULT_CONFIG: ClientThemeConfig = {
   hero_title: "Midnight Singing Stream",
   hero_subtitle: "在深夜星光与蜂蜜旋律里慢慢听歌",
   hero_image_url: null,
+  hero_overlay_color: "dark",
+  hero_overlay_opacity: 0.45,
   backdrop_image_dark_url: null,
   backdrop_image_light_url: null,
   backdrop_blur_px: 18,
@@ -73,6 +75,8 @@ export const ThemeConfigPage: React.FC = () => {
         hero_title: cfg.hero_title.trim(),
         hero_subtitle: cfg.hero_subtitle.trim(),
         hero_image_url: cfg.hero_image_url,
+        hero_overlay_color: cfg.hero_overlay_color,
+        hero_overlay_opacity: cfg.hero_overlay_opacity,
         backdrop_image_dark_url: cfg.backdrop_image_dark_url,
         backdrop_image_light_url: cfg.backdrop_image_light_url,
         backdrop_blur_px: cfg.backdrop_blur_px,
@@ -200,17 +204,66 @@ export const ThemeConfigPage: React.FC = () => {
             <ImageSlot label="首页 Hero 主视觉图" hint="建议横幅比例 16:7" url={cfg.hero_image_url} kind="hero" onClear={() => setCfg({ ...cfg, hero_image_url: null })} />
           </div>
 
+          <div className="grid grid-cols-1 gap-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/50 p-3.5 sm:grid-cols-2">
+            <div>
+              <span className="mb-1.5 block text-xs text-[var(--text-secondary)]">Hero 遮罩色调</span>
+              <div className="flex gap-2 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setCfg({ ...cfg, hero_overlay_color: "dark" })}
+                  className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-medium transition ${
+                    cfg.hero_overlay_color === "dark"
+                      ? "border-[var(--accent-honey)] bg-[var(--accent-honey-soft)] text-[var(--accent-honey)]"
+                      : "border-[var(--border-subtle)] text-[var(--text-secondary)]"
+                  }`}
+                >
+                  <span className="h-3 w-3 rounded-full border border-white/30 bg-[#0B1020]" />
+                  深黑遮罩
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCfg({ ...cfg, hero_overlay_color: "cream" })}
+                  className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-medium transition ${
+                    cfg.hero_overlay_color === "cream"
+                      ? "border-[var(--accent-honey)] bg-[var(--accent-honey-soft)] text-[var(--accent-honey)]"
+                      : "border-[var(--border-subtle)] text-[var(--text-secondary)]"
+                  }`}
+                >
+                  <span className="h-3 w-3 rounded-full border border-black/20 bg-[#FAF6EF]" />
+                  米白遮罩
+                </button>
+              </div>
+            </div>
+            <div>
+              <div className="mb-1 flex justify-between text-xs text-[var(--text-secondary)]">
+                <span>Hero 遮罩透明度（0% 为原图）</span>
+                <span className="font-mono text-[var(--accent-honey)]">
+                  {Math.round((cfg.hero_overlay_opacity ?? 0.45) * 100)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={0.9}
+                step={0.05}
+                value={cfg.hero_overlay_opacity ?? 0.45}
+                onChange={(e) => setCfg({ ...cfg, hero_overlay_opacity: Number(e.target.value) })}
+                className="w-full accent-[var(--accent-honey)]"
+              />
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <div className="mb-1 flex justify-between text-xs text-[var(--text-secondary)]">
-                <span>背景模糊度</span>
+                <span>全局背景模糊度</span>
                 <span className="font-mono text-[var(--accent-honey)]">{cfg.backdrop_blur_px} px</span>
               </div>
               <input type="range" min={0} max={40} step={1} value={cfg.backdrop_blur_px} onChange={(e) => setCfg({ ...cfg, backdrop_blur_px: Number(e.target.value) })} className="w-full accent-[var(--accent-honey)]" />
             </div>
             <div>
               <div className="mb-1 flex justify-between text-xs text-[var(--text-secondary)]">
-                <span>背景可见不透明度</span>
+                <span>全局背景可见不透明度</span>
                 <span className="font-mono text-[var(--accent-honey)]">{Math.round(cfg.backdrop_opacity * 100)}%</span>
               </div>
               <input type="range" min={0} max={0.9} step={0.05} value={cfg.backdrop_opacity} onChange={(e) => setCfg({ ...cfg, backdrop_opacity: Number(e.target.value) })} className="w-full accent-[var(--accent-honey)]" />
@@ -270,22 +323,39 @@ export const ThemeConfigPage: React.FC = () => {
             )}
             <div className="relative z-10 space-y-3">
               <p className="text-xs font-bold" style={{ color: previewAccent }}>{cfg.app_name}</p>
-              <div
-                className="relative overflow-hidden rounded-xl p-4"
-                style={{
-                  backgroundColor: previewMode === "dark" ? "rgba(18,26,47,0.72)" : "rgba(255,255,255,0.76)",
-                  border: `1px solid ${previewMode === "dark" ? "rgba(255,255,255,0.08)" : "rgba(30,34,53,0.08)"}`,
-                }}
-              >
-                {heroResolved && (
-                  <img src={heroResolved} alt="Hero" className="mb-3 h-28 w-full rounded-lg object-cover" />
-                )}
-                <p className="text-base font-bold">{cfg.hero_title}</p>
-                <p className="mt-1 text-xs opacity-75">{cfg.hero_subtitle}</p>
-                <span className="mt-3 inline-block rounded-full px-3 py-1 text-[10px] font-semibold" style={{ backgroundColor: previewAccent, color: "#120d05" }}>
-                  随机播放全部
-                </span>
-              </div>
+              {(() => {
+                const ovOpacity = Math.max(0, Math.min(0.9, cfg.hero_overlay_opacity ?? 0.45));
+                const isCream = Boolean(heroResolved) && cfg.hero_overlay_color === "cream";
+                const darkText = isCream && ovOpacity >= 0.35;
+                const rgb = isCream ? "250, 246, 239" : "11, 16, 32";
+                const ovGrad = `linear-gradient(90deg, rgba(${rgb}, ${ovOpacity}) 0%, rgba(${rgb}, ${(ovOpacity * 0.72).toFixed(3)}) 52%, rgba(${rgb}, ${(ovOpacity * 0.28).toFixed(3)}) 100%)`;
+                return (
+                  <div
+                    className="relative overflow-hidden rounded-xl p-4"
+                    style={{
+                      minHeight: 150,
+                      backgroundColor: previewMode === "dark" ? "rgba(18,26,47,0.72)" : "rgba(255,255,255,0.76)",
+                      border: `1px solid ${previewMode === "dark" ? "rgba(255,255,255,0.08)" : "rgba(30,34,53,0.08)"}`,
+                    }}
+                  >
+                    {heroResolved && (
+                      <>
+                        <img src={heroResolved} alt="Hero" className="pointer-events-none absolute inset-0 h-full w-full object-cover" />
+                        {ovOpacity > 0 && (
+                          <div className="pointer-events-none absolute inset-0" style={{ background: ovGrad }} />
+                        )}
+                      </>
+                    )}
+                    <div className="relative z-10" style={{ color: heroResolved ? (darkText ? "#1E2235" : "#F4F6FB") : undefined }}>
+                      <p className="text-base font-bold">{cfg.hero_title}</p>
+                      <p className="mt-1 text-xs opacity-85">{cfg.hero_subtitle}</p>
+                      <span className="mt-3 inline-block rounded-full px-3 py-1 text-[10px] font-semibold" style={{ backgroundColor: previewAccent, color: "#120d05" }}>
+                        随机播放全部
+                      </span>
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           </div>
         </div>

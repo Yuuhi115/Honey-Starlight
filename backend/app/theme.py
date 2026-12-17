@@ -25,8 +25,8 @@ IMAGE_FIELDS = {
     "backdrop_image_light_url": "backdrop_image_light_path",
 }
 TEXT_AND_STYLE_FIELDS = (
-    "app_name", "hero_title", "hero_subtitle", "backdrop_blur_px",
-    "backdrop_opacity", "accent_honey_dark", "accent_honey_light",
+    "app_name", "hero_title", "hero_subtitle", "hero_overlay_color", "hero_overlay_opacity",
+    "backdrop_blur_px", "backdrop_opacity", "accent_honey_dark", "accent_honey_light",
 )
 COVER_KINDS = {"album_cover", "track_cover"}
 ASSET_KIND = TypeAdapter(AssetKind)

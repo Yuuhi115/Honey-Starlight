@@ -207,6 +207,14 @@ class ClientThemeConfig(Base):
     hero_title: Mapped[str] = mapped_column(String(200), server_default="Midnight Singing Stream")
     hero_subtitle: Mapped[str] = mapped_column(String(300), server_default="在深夜星光与蜂蜜旋律里慢慢听歌")
     hero_image_path: Mapped[str | None] = mapped_column(String(500))
+    hero_overlay_color: Mapped[str] = mapped_column(
+        String(16), CheckConstraint("hero_overlay_color IN ('dark', 'cream')", name="theme_hero_overlay_color"),
+        server_default="dark",
+    )
+    hero_overlay_opacity: Mapped[float] = mapped_column(
+        Float, CheckConstraint("hero_overlay_opacity BETWEEN 0 AND 0.9", name="theme_hero_overlay_opacity"),
+        server_default="0.45",
+    )
     backdrop_image_dark_path: Mapped[str | None] = mapped_column(String(500))
     backdrop_image_light_path: Mapped[str | None] = mapped_column(String(500))
     backdrop_blur_px: Mapped[int] = mapped_column(Integer, server_default="18")

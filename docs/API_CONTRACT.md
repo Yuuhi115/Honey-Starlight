@@ -206,6 +206,8 @@
   "hero_title": "Midnight Singing Stream",
   "hero_subtitle": "在深夜星光与蜂蜜旋律里慢慢听歌",
   "hero_image_url": "/api/v1/media/assets/theme/hero_xxx.webp",
+  "hero_overlay_color": "dark",
+  "hero_overlay_opacity": 0.45,
   "backdrop_image_dark_url": "/api/v1/media/assets/theme/backdrop_dark_xxx.webp",
   "backdrop_image_light_url": "/api/v1/media/assets/theme/backdrop_light_xxx.webp",
   "backdrop_blur_px": 18,
@@ -218,7 +220,7 @@
 
 ### 接口清单
 - `GET /api/v1/config/client-theme`（需鉴权）：用户端与管理员端拉取当前生效主题与背景配置。图片 URL 为相对路径 `/api/v1/media/assets/...`（或 `null` 表示回退默认渐变），前端渲染时附加 `?ticket=<media_ticket>`。
-- `PUT /api/v1/admin/config/client-theme`（仅管理员）：更新文案、`hero_image_url`、`backdrop_image_dark_url`、`backdrop_image_light_url`（均可传 `null` 清空恢复默认）、模糊度（`0~40`）、透明度（`0.0~0.9`）与深/浅模式强调色。
+- `PUT /api/v1/admin/config/client-theme`（仅管理员）：更新文案、`hero_image_url`、`hero_overlay_color`（`"dark" | "cream"`，默认 `"dark"`）、`hero_overlay_opacity`（`0.0~0.9`，默认 `0.45`）、`backdrop_image_dark_url`、`backdrop_image_light_url`（图片均可传 `null` 清空恢复默认）、模糊度（`0~40`）、透明度（`0.0~0.9`）与深/浅模式强调色。
 - `POST /api/v1/admin/assets/upload`（仅管理员，`multipart/form-data`）：
   - 字段：`kind`（`"backdrop_dark"` | `"backdrop_light"` | `"backdrop"` | `"hero"` | `"album_cover"` | `"track_cover"`），`file`（PNG/JPG/WebP，≤ 10MB）。
   - 服务端使用 Pillow 自动生成优化后的 WebP（封面额外生成缩略图 `thumb_*.webp` 与高清图 `full_*.jpg`），返回 `{ "asset_url": "...", "thumb_url": "...", "full_url": "..." }`（非封面素材 `thumb_url` / `full_url` 可为 `null` 或同 `asset_url`）。

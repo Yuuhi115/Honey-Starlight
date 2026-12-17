@@ -194,11 +194,15 @@ export interface LyricsSearchCandidate {
   lines: LyricLine[];
 }
 
+export type HeroOverlayColor = "dark" | "cream";
+
 export interface ClientThemeConfig {
   app_name: string;
   hero_title: string;
   hero_subtitle: string;
   hero_image_url: string | null;
+  hero_overlay_color: HeroOverlayColor;
+  hero_overlay_opacity: number;
   backdrop_image_dark_url: string | null;
   backdrop_image_light_url: string | null;
   backdrop_blur_px: number;

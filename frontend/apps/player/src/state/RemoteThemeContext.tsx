@@ -10,6 +10,8 @@ const DEFAULT_THEME: ClientThemeConfig = {
   hero_title: "Midnight Singing Stream",
   hero_subtitle: "在深夜星光与暖琥珀蜂蜜旋律里慢慢听歌。全部曲库支持本地离线缓存与无损进度拖拽。",
   hero_image_url: null,
+  hero_overlay_color: "dark",
+  hero_overlay_opacity: 0.45,
   backdrop_image_dark_url: null,
   backdrop_image_light_url: null,
   backdrop_blur_px: 18,

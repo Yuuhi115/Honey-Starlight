@@ -179,6 +179,8 @@ class ThemeUpdate(Patch):
     hero_title: Annotated[str, Field(max_length=200)] | None = None
     hero_subtitle: Annotated[str, Field(max_length=300)] | None = None
     hero_image_url: AssetURL | None = None
+    hero_overlay_color: Literal["dark", "cream"] | None = None
+    hero_overlay_opacity: Annotated[float, Field(strict=True, ge=0, le=0.9)] | None = None
     backdrop_image_dark_url: AssetURL | None = None
     backdrop_image_light_url: AssetURL | None = None
     backdrop_blur_px: Annotated[int, Field(strict=True, ge=0, le=40)] | None = None
@@ -188,8 +190,8 @@ class ThemeUpdate(Patch):
 
     def required_on_update(self) -> set[str]:
         return {
-            "app_name", "hero_title", "hero_subtitle", "backdrop_blur_px",
-            "backdrop_opacity", "accent_honey_dark", "accent_honey_light",
+            "app_name", "hero_title", "hero_subtitle", "hero_overlay_color", "hero_overlay_opacity",
+            "backdrop_blur_px", "backdrop_opacity", "accent_honey_dark", "accent_honey_light",
         }
 
 
