@@ -1,6 +1,6 @@
 # 项目断点状态（SESSION_STATE）
 
-- **最后更新**：2026-12-19 03:22
+- **最后更新**：2026-12-19 03:30
 - **当前阶段**：`M4.1（v0.4.1）全量交付与打包完成（待多设备/多人系统性测试）`（补齐用户端「单曲链接获取」纯本机采集能力，零后端改动；延续 M4 全部能力）
 - **当前状态**：`M4.1 前端与 Player Rust 验收通过（全工作区 typecheck/build 全绿，Honey & Starlight_v0.4.1.exe 与 Setup 就绪；后端沿用 M4 130 passed 零改动）；用户暂缓系统性测试，待后续在其他设备与多人测试中统一验证`
 
@@ -11,7 +11,7 @@
 - 前端 Monorepo（Gemini 负责）：
   - 共享层：`frontend/packages/shared/`（M4 新增 `types/local.ts`：`LocalTrackRecord`、`HybridPlaylistsState`、`StoragePathsInfo`、`ManagedToolsStatus`、`ToolInstallProgress` 及 `isLocalTrack`/`localTrackToTrackSummary` 统一轨道适配器）
   - 用户端桌面 App（`v0.4.1`）：`frontend/apps/player/`
-    - Rust 层：`src-tauri/src/storage.rs`（三目录持久化与动态 `asset_protocol_scope` 放行 + 原生目录/文件对话框）、`tools_manager.rs`（零 Python 一键安装 `yt-dlp.exe`/`ffmpeg.exe`/`ffprobe.exe`/`deno.exe`）、`local_library.rs`（完整拷贝导入 + 元数据/封面提取 + 本机歌词/混合歌单）、`local_slicer.rs`（`m4a_192k` / `original` 音质切片 + `local_http_get`）
+    - Rust 层：`src-tauri/src/storage.rs`（三目录持久化与动态 `asset_protocol_scope` 放行 + 原生目录/文件对话框）、`tools_manager.rs`（零 Python 一键安装 `yt-dlp.exe`/`ffmpeg.exe`/`ffprobe.exe`/`deno.exe`）、`local_library.rs`（完整拷贝导入 + 元数据/封面提取 + 本机歌词/混合歌单）、`local_slicer.rs`（`local_crawl_single_track` 单曲采集 + `local_slice_stream` 歌回切片，`m4a_192k` / `original` 音质切换 + `local_http_get`）
     - UI 层：`LocalLibraryContext.tsx`、`LocalStudioPage.tsx`（`LocalLibraryTab` / `LocalLyricsStudioTab` / `LocalLyricsSearchModal` / `LocalSlicerTab`）、升级 `PlayerContext.tsx` / `SyncedLyricsPanel.tsx` / `FullscreenPlayer.tsx` / `TrackRow.tsx` / `PlaylistsPage.tsx` / `SettingsPage.tsx`（三目录展示与自定义）
   - 管理员端桌面 App（`v0.4.0`）：`frontend/apps/admin/`
     - Rust 层新增 `src-tauri/src/tools_manager.rs`，与用户端共享 `%LOCALAPPDATA%\Honey & Starlight\tools\` 目录并自动适配 `node`/`deno` JS 运行时；`CrawlerPage.tsx` 接入一键安装缺失依赖与 GitHub 加速镜像前缀。
@@ -23,7 +23,7 @@
 - 云端部署增量包目录（`deploy_tar_gz/`，已 `.gitignore`）：
   - `deploy_tar_gz\hachi-m1-deploy.tar.gz` ~ `hachi-m3.2-deploy.tar.gz`、`hachi-m4-deploy.tar.gz`（62.2 KB，零迁移）
 - 后端与部署（Codex 负责）：
-  - 增量迁移：`0001` → `0002` → `0003` → `0004`（当前 `head = 0004`，M3.1/M3.2/M4 均零迁移）
+  - 增量迁移：`0001` → `0002` → `0003` → `0004`（当前 `head = 0004`，M3.1/M3.2/M4/M4.1 均零迁移）
   - M4 新增接口：`backend/app/lyrics.py` 开放 `GET /api/v1/lyrics/search`（普通用户只读歌词搜索代理 + Redis 每用户 20 次/60 秒限流）
   - 后端测试：`backend/tests/`（**130 passed, 0 failed**，含 M4 回归测试 `test_m4_lyrics_search.py` 7 例）
 - **Codex 活跃 `session_id`**：`01a27fdc-a067-7353-aa2f-2217e6322232`（见 `docs/.codex-checkpoint.json`）

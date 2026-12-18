@@ -1,4 +1,4 @@
-# Honey & Starlight M1 部署与联调
+# Honey & Starlight 云端部署与本地联调
 
 ## 2 核 2 GB 服务器
 
@@ -91,5 +91,5 @@ $env:BOOTSTRAP_ADMIN_NICKNAME = 'Studio'
 - 封面 URL 为相对路径，追加 `?ticket=<media_ticket>`。播放接口返回包含票据的相对 `stream_url`。登录和 Refresh 会签发新的封面票据。
 - 只在曲目已有音频且上架后签发播放票据。拖动进度和分片下载可用单段 `Range`，支持闭合区间、开放尾部和后缀范围。越界返回 416，`Content-Range` 为 `bytes */<size>`。
 - 歌单详情在歌单字段旁返回按位置排序的 `tracks`。批量添加曲目返回同一结构。专辑详情使用契约中的 `{album, tracks, comment_count}`。
-- 歌单列表、最近播放和邀请码批量生成/列表以 `{items: [...]}` 返回。最近播放的条目在 `TrackSummary` 之外包含 `played_at`。管理端用户列表和收藏采用标准分页。系统统计字段为 `track_count`、`draft_track_count`、`published_track_count`、`album_count`、`user_count`、`audio_bytes` 和 `image_bytes`。
+- 歌单列表、最近播放和邀请码批量生成/列表以 `{items: [...]}` 返回。最近播放的条目在 `TrackSummary` 之外包含 `played_at`。管理端用户列表和收藏采用标准分页。系统统计字段为 `track_count`、`draft_track_count`、`published_track_count`、`album_count`、`user_count`、`audio_bytes` 和 `image_bytes`。M3 新增的治理统计字段为 `comment_count`、`pending_report_count`、`rated_track_count`、`total_rating_entries` 和 `active_rater_count`。
 - 音频和图片上传限制分别为 500 MiB 和 10 MiB。Nginx 请求体上限为 520 MiB，上传和代理读写超时均为 600 秒。音频分块写入媒体卷的 `.staging/`，校验完成后在同一卷内重命名。每个并发上传需预留一份新文件的磁盘空间，替换时旧文件会保留到提交成功。若提交 `duration_sec`，服务端保存该值，否则从文件读取时长并取整秒。封面缩略图最长边 320 px，高清图最长边 1600 px。上传替换后刷新媒体地址、SHA256 和本地缓存索引。

@@ -1,9 +1,9 @@
 # Honey & Starlight — 前后端接口契约（API_CONTRACT）
 
-- **文档版本**：v1.1
+- **文档版本**：v1.4（对应产品 `v0.4.1`）
 - **接口前缀**：`/api/v1`（健康检查 `/api/v1/health` 公开，其余除登录/注册外均需鉴权）
 - **通信协议**：HTTP/JSON（`Content-Type: application/json; charset=utf-8`），文件上传使用 `multipart/form-data`，时间格式统一 ISO 8601 UTC（如 `2026-12-17T00:00:00Z`），主键统一使用 `UUID` 字符串（或明确指定的短 ID）。
-- **里程碑标注**：每个模块明确标注 `[M1]` / `[M2]` / `[M3]`，严格按阶段实现与验收。
+- **里程碑标注**：每个模块明确标注 `[M1]` / `[M2]` / `[M3]` / `[M4]`，严格按阶段实现与验收。
 
 ---
 
@@ -198,7 +198,7 @@
   - *注：YouTube 字幕提取由管理员端本地 `yt-dlp --write-subs` 完成；管理员端同时内置「本机直连搜索（LRCLIB / 网易云）」兜底，可直接走本机网络或代理并导入同一编辑器。*
 - `GET /api/v1/lyrics/search?title=<title>&artist=<original_artist>&provider=all`（`[M4]`，**普通登录用户只读查询代理**）：
   - 复用 `GET /api/v1/admin/lyrics/search` 同款查询逻辑与返回结构（`provider`: `all` | `netease` | `lrclib`，网易云优先再 LRCLIB），**严格只读不落库**，用于用户端「本地歌词工作室」为本机曲目检索歌词；
-  - 接入 Redis 滑动窗口限流（建议单用户每分钟 ≤ 20 次），防止滥用拖垮阿里云 2C2G 与上游接口。
+  - 接入 Redis 滑动窗口限流：**20 次 / 60 秒 / 用户**（超限返回 `429 RATE_LIMITED`），防止滥用拖垮阿里云 2C2G 与上游接口。
 
 ---
 
@@ -400,9 +400,9 @@
 
 > **架构红线（方案 A：纯本机叠层）**：M4 用户端本地音频、本地曲目元数据、本地歌词与歌单本地叠层**全部仅存在用户本机**，无需改动云端 PostgreSQL 的 `tracks` / `lyrics` / `playlists` 表结构，后端在 M4 仅需新增 `GET /api/v1/lyrics/search` 只读代理与限流。
 
-### 9.1 统一可播放轨道模型（前端共享层）
-- 云端轨道：`source = "cloud"`，唯一键 `cloud:<track_id>`，沿用现有 `TrackSummary` 与签名流式播放/三级缓存链路。
-- 本机轨道：`source = "local"`，唯一键 `local:<local_id>`，包含 `local_id`、`title`、`artist`、`original_artist`、`duration_sec`、`file_path`、`cover_path`、`has_lyrics`、`created_at`；通过 Tauri `asset://` 协议直接播放，不触发云端播放上报或云端缓存逻辑。
+### 9.1 统一可播放轨道模型（前端共享层，直接扩展 `TrackSummary`）
+- 云端轨道：`source` 为 `"cloud"`（或省略），直接沿用原云端 UUID 作为 `id`（不加前缀），走现有签名流式播放与三级缓存链路。
+- 本机轨道：本机持久化记录 `LocalTrackRecord` 包含 `id`（`loc_<ms>_<seq>` / `cut_<ms>_<seq>`）、`title`、`artist`、`album_title`、`original_artist`、`duration_sec`、`audio_path`、`cover_path`、`file_size_bytes`、`has_lyrics`、`source_url`、`created_at`；通过 `localTrackToTrackSummary()` 适配为 `TrackSummary` 时，`source = "local"`、`id = "local:<id>"`、附带 `local_audio_path` 与 `local_cover_path`，经 Tauri `asset://` 协议直接播放，不触发云端播放上报或云端缓存逻辑。
 
 ### 9.2 本机持久化与三目录自定义配置（绿色单文件 `.exe` 免安装开箱可用）
 - `storage_paths.json`（存于 `%LOCALAPPDATA%\com.honeystarlight.player\`）：记录可由用户在「设置」中查看与自定义的三大目录，更改后 Rust 动态调用 `asset_protocol_scope().allow_directory(..., true)` 放行任意盘符音频/封面播放：
@@ -416,7 +416,7 @@
 - 默认共享目录：`%LOCALAPPDATA%\Honey & Starlight\tools\`（用户端设置中可自定义）；
 - 检测与下载清单（全部为 Windows 绿色独立单文件，**零 Python 依赖**）：
   1. `yt-dlp.exe`（GitHub Releases 官方 PyInstaller 单文件版）；
-  2. `ffmpeg.exe` + `ffprobe.exe`（官方静态构建 essentials 压缩包解压提取）；
+  2. `ffmpeg.exe` + `ffprobe.exe`（GitHub `FFmpeg-Builds` 官方静态构建 `ffmpeg-master-latest-win64-gpl.zip` 解压提取，与 `yt-dlp`/`deno` 共用可选 GitHub 镜像加速前缀）；
   3. **JS 运行时防踩坑（避开 M1 YouTube EJS 失败问题）**：先检测系统 PATH 或工具目录是否已有 `node.exe` / `deno.exe`；若两者皆无，自动下载独立单文件 `deno.exe` 并在执行 `yt-dlp` 时显式注入 `--js-runtimes deno:<path>`（或 `node:<path>`）。
 - 下载能力：在 Rust 后台异步线程执行，支持**代理地址**（默认留空跟随系统/直连）、**可选 GitHub 下载加速镜像前缀**、实时汇报下载阶段与百分比进度，并保留手动覆盖路径作为离线兜底。
 - 用户端本地在线采集包含 `local_crawl_single_track`（M4.1 单曲链接获取）与 `local_slice_stream`（歌回批量切片）两个纯本机 Rust 命令，均提供音质切换参数 `quality_mode: "m4a_192k" | "original"`（标准 192k M4A / 保留原音质），切片模式另支持 `auto_create_playlist: bool`；全程仅落盘本机曲库，**零后端接口变更**。

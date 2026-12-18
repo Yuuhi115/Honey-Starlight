@@ -120,9 +120,9 @@
 
 - **影响范围**：管理员端本地采集（以及 M4 用户端采集规划）
 - **错误现象**：新版 `yt-dlp` 解析 YouTube JS 签名挑战（EJS / n-sig）失败或合并音视频时找不到 `ffmpeg`。
-- **修复与防踩坑规范**（commit `522b801`，延续至 M4 规划）：
+- **修复与防踩坑规范**（commit `522b801`，M4 已于 commit `eb07e6d` 落地）：
   - 管理员端显式传入 `--js-runtimes node` 与 `--ffmpeg-location <ffmpeg_path>`；
-  - **M4 面向普通用户规划**：`yt-dlp.exe` 与 `ffmpeg.exe` 均无需 Python，但必须在「一键依赖检测安装器」中同步检测 `node` / `deno`，若本机无 `node` 则自动下载单文件独立 `deno.exe` 并显式注入 `--js-runtimes`，避免普通用户重踩 M1 坑。
+  - **M4 已落地防踩坑实现（`v0.4.0` / `eb07e6d`）**：`yt-dlp.exe` 与 `ffmpeg.exe` 均无需 Python，双端共享的「一键依赖检测安装器」已同步检测 `node` / `deno`，若本机无 `node` 则自动下载单文件独立 `deno.exe` 至 `%LOCALAPPDATA%\Honey & Starlight\tools\` 并在调用 `yt-dlp` 时显式注入 `--js-runtimes`，彻底避免普通用户重踩 M1 坑。
 
 ---
 
