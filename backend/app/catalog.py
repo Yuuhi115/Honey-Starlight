@@ -161,8 +161,13 @@ def list_albums(db: DB, *, published: bool, q: str | None = None, limit: int | N
 
 def list_original_artists(db: DB, q: str | None = None, limit: int | None = None):
     count = func.count(Track.id)
+    trimmed_artist = func.trim(Track.original_artist)
     statement = select(Track.original_artist, count).where(
-        Track.status == "published", Track.original_artist.is_not(None), Track.original_artist != ""
+        Track.status == "published",
+        Track.category != "original",
+        Track.original_artist.is_not(None),
+        trimmed_artist != "",
+        func.lower(trimmed_artist) != "hachi",
     )
     if q:
         statement = statement.where(contains(Track.original_artist, q))

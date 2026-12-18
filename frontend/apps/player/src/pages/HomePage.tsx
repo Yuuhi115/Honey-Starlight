@@ -28,6 +28,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onOpenAlbum, onAddToPlaylist
   const overlayRgb = isCreamOverlay ? "250, 246, 239" : "11, 16, 32";
   const heroOverlayBg = `linear-gradient(90deg, rgba(${overlayRgb}, ${heroOverlayOpacity}) 0%, rgba(${overlayRgb}, ${(heroOverlayOpacity * 0.72).toFixed(3)}) 52%, rgba(${overlayRgb}, ${(heroOverlayOpacity * 0.28).toFixed(3)}) 100%)`;
   const [latestTracks, setLatestTracks] = useState<TrackSummary[]>([]);
+  const [roamPoolTracks, setRoamPoolTracks] = useState<TrackSummary[]>([]);
   const [albums, setAlbums] = useState<AlbumSummary[]>([]);
   const [recentTracks, setRecentTracks] = useState<TrackSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -38,11 +39,12 @@ export const HomePage: React.FC<HomePageProps> = ({ onOpenAlbum, onAddToPlaylist
     setError(null);
     try {
       const [tracksRes, albumsRes, recentRes] = await Promise.all([
-        api.get<PaginatedResponse<TrackSummary>>("/api/v1/tracks?page=1&page_size=12&sort=newest"),
+        api.get<PaginatedResponse<TrackSummary>>("/api/v1/tracks?page=1&page_size=20&sort=newest"),
         api.get<{ items: AlbumSummary[]; total: number }>("/api/v1/albums"),
         api.get<{ items: TrackSummary[] } | TrackSummary[]>("/api/v1/history/plays?limit=10").catch(() => []),
       ]);
-      setLatestTracks(tracksRes.items);
+      setRoamPoolTracks(tracksRes.items);
+      setLatestTracks(tracksRes.items.slice(0, 5));
       setAlbums(albumsRes.items.slice(0, 6));
       setRecentTracks(Array.isArray(recentRes) ? recentRes : recentRes.items ?? []);
     } catch (err) {
@@ -57,8 +59,9 @@ export const HomePage: React.FC<HomePageProps> = ({ onOpenAlbum, onAddToPlaylist
   }, []);
 
   const handleRandomMidnight = () => {
-    if (latestTracks.length === 0) return;
-    const shuffled = [...latestTracks].sort(() => Math.random() - 0.5);
+    const source = roamPoolTracks.length > 0 ? roamPoolTracks : latestTracks;
+    if (source.length === 0) return;
+    const shuffled = [...source].sort(() => Math.random() - 0.5);
     void playTrack(shuffled[0], shuffled);
   };
 
@@ -163,7 +166,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onOpenAlbum, onAddToPlaylist
       <section>
         <div className="mb-3 flex items-center justify-between">
           <h2 className="text-base font-semibold text-[var(--text-primary)]">最新上架曲目</h2>
-          <span className="text-xs text-[var(--text-secondary)]">共 {latestTracks.length} 首</span>
+          <span className="text-xs text-[var(--text-secondary)]">最新 {latestTracks.length} 首</span>
         </div>
         {latestTracks.length === 0 ? (
           <EmptyState title="曲库暂时为空" description="请先在管理员端（Honey & Starlight Studio）采集或上传并上架歌曲。" />

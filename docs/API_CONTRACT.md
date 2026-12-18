@@ -134,6 +134,7 @@
 - `GET /api/v1/albums`：返回专辑列表 `{ items: AlbumSummary[], total }`；`AlbumSummary` 含 `id, title, release_date, release_type, description, cover_thumb_url, cover_full_url, track_count`。
 - `GET /api/v1/albums/{album_id}`：返回 `{ album: AlbumSummary, tracks: TrackSummary[], comment_count: int }`。
 - `GET /api/v1/original-artists`：返回被翻唱原唱聚合列表 `{ items: [{ "name": "米津玄師", "track_count": 6 }] }`。
+  - **M3.1 过滤规则（规则 A）**：仅统计 `status == "published"`、`category != "original"`、`original_artist` 非空且 `lower(trim(original_artist)) != "hachi"` 的曲目；`GET /api/v1/search` 中的 `original_artists` 聚合与该规则严格保持一致。
 - `GET /api/v1/search?q=<keyword>&limit=20`：跨曲名、多语言别名（日文/罗马音/中文）、专辑名、原唱艺人模糊搜索，返回 `{ "tracks": TrackSummary[], "albums": AlbumSummary[], "original_artists": [...] }`。
 
 ---
@@ -194,6 +195,9 @@
     }
     ```
   - *注：YouTube 字幕提取由管理员端本地 `yt-dlp --write-subs` 完成；管理员端同时内置「本机直连搜索（LRCLIB / 网易云）」兜底，可直接走本机网络或代理并导入同一编辑器。*
+- `GET /api/v1/lyrics/search?title=<title>&artist=<original_artist>&provider=all`（`[M4]`，**普通登录用户只读查询代理**）：
+  - 复用 `GET /api/v1/admin/lyrics/search` 同款查询逻辑与返回结构（`provider`: `all` | `netease` | `lrclib`，网易云优先再 LRCLIB），**严格只读不落库**，用于用户端「本地歌词工作室」为本机曲目检索歌词；
+  - 接入 Redis 滑动窗口限流（建议单用户每分钟 ≤ 20 次），防止滥用拖垮阿里云 2C2G 与上游接口。
 
 ---
 
@@ -387,3 +391,26 @@
 - `GET /api/v1/admin/users?page=1&q=`：查看注册用户列表。
 - `PATCH /api/v1/admin/users/{user_id}/status`：`{ "status": "active" | "banned" }`（禁止封禁自己；封禁后立即在 Redis 中作废该用户 Refresh Token）。
 - `GET /api/v1/admin/system/stats`：返回曲目总数（草稿/已上架）、专辑数、用户数、音频与图片总磁盘占用（字节），并附带 M3 治理统计字段：`comment_count`、`pending_report_count`、`rated_track_count`、`total_rating_entries`、`active_rater_count`。
+
+---
+
+## 9. M4 用户端本地曲库、混合歌单与一键工具依赖契约（纯本机，不污染云端）`[M4]`
+
+> **架构红线（方案 A：纯本机叠层）**：M4 用户端本地音频、本地曲目元数据、本地歌词与歌单本地叠层**全部仅存在用户本机**，无需改动云端 PostgreSQL 的 `tracks` / `lyrics` / `playlists` 表结构，后端在 M4 仅需新增 `GET /api/v1/lyrics/search` 只读代理与限流。
+
+### 9.1 统一可播放轨道模型（前端共享层）
+- 云端轨道：`source = "cloud"`，唯一键 `cloud:<track_id>`，沿用现有 `TrackSummary` 与签名流式播放/三级缓存链路。
+- 本机轨道：`source = "local"`，唯一键 `local:<local_id>`，包含 `local_id`、`title`、`artist`、`original_artist`、`duration_sec`、`file_path`、`cover_path`、`has_lyrics`、`created_at`；通过 Tauri `asset://` 协议直接播放，不触发云端播放上报或云端缓存逻辑。
+
+### 9.2 本机持久化结构（存于用户应用数据目录）
+- `local_library.json`（或本机轻量 SQLite）：存储 `LocalTrackRecord[]`；
+- `local_lyrics/<local_id>.json`：与云端 `LyricLine[]` + `offset_ms` + `source` 完全同构，直接复用同一套歌词编辑器与全屏滚动歌词渲染器；
+- `hybrid_playlists.json`：按 `playlist_id`（云端歌单 ID 或纯本地歌单 ID）记录用户加入的 `local:<local_id>` 条目及插入顺序，渲染歌单时与云端 `GET /api/v1/playlists/{playlist_id}` 返回的云端条目按序合并。
+
+### 9.3 零 Python 依赖一键工具管理器（Tauri Rust 层）
+- 私有工具目录：`%LOCALAPPDATA%\Honey & Starlight\tools\`（管理员端与用户端均可复用同一套自动检测/下载命令）；
+- 检测与下载清单（全部为 Windows 绿色独立单文件，**零 Python 依赖**）：
+  1. `yt-dlp.exe`（GitHub Releases 官方 PyInstaller 单文件版）；
+  2. `ffmpeg.exe` + `ffprobe.exe`（官方静态构建 essentials 压缩包解压提取）；
+  3. **JS 运行时防踩坑（避开 M1 YouTube EJS 失败问题）**：先检测系统 PATH 或私有目录是否已有 `node.exe` / `deno.exe`；若两者皆无，自动下载独立单文件 `deno.exe` 并在执行 `yt-dlp` 时显式注入 `--js-runtimes deno:<path>`（或 `node:<path>`）。
+- 自动下载过程在 Rust 后台异步线程执行，支持读取用户填写的代理地址并实时汇报下载阶段与百分比进度；支持手动覆盖路径作为离线/弱网兜底。

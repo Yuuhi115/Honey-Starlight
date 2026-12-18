@@ -1,5 +1,6 @@
 import pytest
 
+from app.models import Track
 from conftest import API, add_album, add_track, expect_error, headers
 
 
@@ -58,6 +59,36 @@ def test_search_multilingual_and_filters(client, admin, user):
     assert detail["comment_count"] == 0
     artists = client.get(f"{API}/original-artists", headers=auth).json()
     assert artists == {"items": [{"name": "米津玄師", "track_count": 2}]}
+
+
+@pytest.mark.parametrize("category", ["cover", "live"])
+def test_artist_index_and_search_exclude_only_exact_hachi_and_blank_names(client, user, category):
+    # Seed untrimmed values directly because the admin request schema strips whitespace.
+    with client.app.state.sessions() as db:
+        for artist in (None, "", "   ", "HACHI", "hachi", " Hachi ", "hachitaya"):
+            db.add(Track(title="Song", category=category, status="published", original_artist=artist))
+        db.commit()
+
+    auth = headers(user)
+    expected = [{"name": "hachitaya", "track_count": 1}]
+    assert client.get(f"{API}/original-artists", headers=auth).json()["items"] == expected
+    result = client.get(f"{API}/search", headers=auth, params={"q": "HACHI"}).json()
+    assert result["original_artists"] == expected
+    assert len(result["tracks"]) == 4  # The artist index filter must not hide matching tracks.
+
+
+def test_artist_counts_exclude_originals_and_drafts(client, admin, user):
+    for category in ("original", "cover", "live"):
+        add_track(client, admin, category=category, original_artist="ヨルシカ")
+    add_track(client, admin, category="cover", original_artist="ヨルシカ", status="draft")
+    add_track(client, admin, category="original", original_artist="Original Only")
+
+    auth = headers(user)
+    expected = [{"name": "ヨルシカ", "track_count": 2}]
+    assert client.get(f"{API}/original-artists", headers=auth).json()["items"] == expected
+    for term, artists in [("ヨル", expected), ("Original Only", [])]:
+        result = client.get(f"{API}/search", headers=auth, params={"q": term}).json()
+        assert result["original_artists"] == artists
 
 
 def test_favorites_playlists_recent_plays(client, admin, user):

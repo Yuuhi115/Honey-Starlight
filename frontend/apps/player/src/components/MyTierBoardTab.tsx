@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   CATEGORY_LABELS,
   type TierDefinition,
@@ -6,7 +6,7 @@ import {
   type TrackSummary,
   type UserTierBoard,
 } from "@honey-starlight/shared";
-import { Minus, Music2, Play, Plus, RotateCcw, Save, Search, X } from "lucide-react";
+import { Check, ChevronDown, Minus, Music2, Play, Plus, RotateCcw, Save, Search } from "lucide-react";
 import { useAuth } from "../state/AuthContext";
 import { usePlayer } from "../state/PlayerContext";
 import { useToast } from "../state/ToastContext";
@@ -68,6 +68,26 @@ export const MyTierBoardTab: React.FC<MyTierBoardTabProps> = ({
   const [saving, setSaving] = useState(false);
   const [dragTrackId, setDragTrackId] = useState<string | null>(null);
   const [dragOverTier, setDragOverTier] = useState<number | "pool" | null>(null);
+  const [openMenuTrackId, setOpenMenuTrackId] = useState<string | null>(null);
+  const boardRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!openMenuTrackId) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest("[data-tier-card-menu]")) return;
+      setOpenMenuTrackId(null);
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpenMenuTrackId(null);
+    };
+    window.addEventListener("mousedown", handlePointerDown);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", handlePointerDown);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [openMenuTrackId]);
 
   const [poolQuery, setPoolQuery] = useState(initialFilterQuery);
   const [poolCategory, setPoolCategory] = useState<TrackCategory | "all">("all");
@@ -180,7 +200,7 @@ export const MyTierBoardTab: React.FC<MyTierBoardTabProps> = ({
   };
 
   return (
-    <div className="space-y-4">
+    <div ref={boardRef} className="space-y-4">
       <div className="hs-glass flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4 text-xs">
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-1.5 rounded-xl bg-[var(--bg-elevated)] px-2.5 py-1.5">
@@ -244,6 +264,7 @@ export const MyTierBoardTab: React.FC<MyTierBoardTabProps> = ({
               key={idx}
               onDragOver={(e) => {
                 e.preventDefault();
+                e.dataTransfer.dropEffect = "move";
                 setDragOverTier(idx);
               }}
               onDragLeave={() => setDragOverTier((cur) => (cur === idx ? null : cur))}
@@ -254,12 +275,12 @@ export const MyTierBoardTab: React.FC<MyTierBoardTabProps> = ({
                 setDragTrackId(null);
                 setDragOverTier(null);
               }}
-              className={`hs-glass flex min-h-[82px] overflow-hidden rounded-2xl transition ${
+              className={`hs-glass flex min-h-[82px] rounded-2xl transition ${
                 dragOverTier === idx ? "ring-2 ring-[var(--accent-honey)]" : ""
               }`}
             >
               <div
-                className="flex w-28 shrink-0 flex-col items-center justify-center gap-1 p-2.5 text-center"
+                className="flex w-28 shrink-0 flex-col items-center justify-center gap-1 rounded-l-2xl p-2.5 text-center"
                 style={{ backgroundColor: `${tier.color}26`, borderRight: `3px solid ${tier.color}` }}
               >
                 <input
@@ -304,15 +325,24 @@ export const MyTierBoardTab: React.FC<MyTierBoardTabProps> = ({
                     const track = trackMap.get(id);
                     if (!track) return null;
                     const thumb = api.resolveAssetUrl(track.cover_thumb_url);
+                    const isMenuOpen = openMenuTrackId === id;
                     return (
                       <div
                         key={id}
                         draggable
                         onDragStart={(e) => {
+                          setOpenMenuTrackId(null);
                           setDragTrackId(id);
+                          e.dataTransfer.effectAllowed = "move";
                           e.dataTransfer.setData("text/plain", id);
                         }}
-                        className="group flex items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/90 py-1 pl-1 pr-2 text-xs shadow-sm"
+                        onDragEnd={() => {
+                          setDragTrackId(null);
+                          setDragOverTier(null);
+                        }}
+                        className={`group relative flex cursor-grab select-none items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/90 py-1.5 pl-1.5 pr-1.5 text-xs shadow-sm transition active:cursor-grabbing ${
+                          dragTrackId === id ? "opacity-50" : "hover:border-[var(--accent-honey)]/50"
+                        } ${isMenuOpen ? "z-40" : "z-0"}`}
                       >
                         <button
                           type="button"
@@ -321,7 +351,12 @@ export const MyTierBoardTab: React.FC<MyTierBoardTabProps> = ({
                           title="点击试听"
                         >
                           {thumb ? (
-                            <img src={thumb} alt={track.title} className="h-full w-full object-cover" />
+                            <img
+                              src={thumb}
+                              alt={track.title}
+                              draggable={false}
+                              className="h-full w-full object-cover"
+                            />
                           ) : (
                             <div className="flex h-full w-full items-center justify-center text-[var(--text-secondary)]">
                               <Music2 size={14} />
@@ -331,28 +366,73 @@ export const MyTierBoardTab: React.FC<MyTierBoardTabProps> = ({
                             <Play size={12} className="text-white" />
                           </span>
                         </button>
-                        <div className="max-w-[130px] min-w-0">
+                        <div className="max-w-[136px] min-w-0">
                           <p className="truncate font-medium text-[var(--text-primary)]">{track.title}</p>
-                          <select
-                            value={idx}
-                            onChange={(e) => assignTrackToTier(id, Number(e.target.value))}
-                            className="mt-0.5 bg-transparent text-[10px] text-[var(--text-secondary)] outline-none"
-                          >
-                            {tiers.map((opt, optIdx) => (
-                              <option key={optIdx} value={optIdx} className="bg-[var(--bg-surface-solid)]">
-                                移至 {opt.label || `T${optIdx + 1}`}
-                              </option>
-                            ))}
-                          </select>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => assignTrackToTier(id, null)}
-                          className="rounded p-0.5 text-[var(--text-secondary)] hover:text-[var(--status-danger)]"
-                          title="移回待分级池"
-                        >
-                          <X size={12} />
-                        </button>
+                        <div className="relative" data-tier-card-menu>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setOpenMenuTrackId((cur) => (cur === id ? null : id));
+                            }}
+                            className={`flex h-6 w-6 items-center justify-center rounded-lg text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)] ${
+                              isMenuOpen ? "bg-[var(--bg-surface)] text-[var(--accent-honey)]" : ""
+                            }`}
+                            title="移动层级或移出排行榜"
+                          >
+                            <ChevronDown
+                              size={13}
+                              className={`transition-transform ${isMenuOpen ? "rotate-180" : ""}`}
+                            />
+                          </button>
+                          {isMenuOpen && (
+                            <div className="absolute right-0 top-full z-50 mt-1.5 w-36 overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-solid)] py-1 shadow-xl backdrop-blur-md">
+                              <div className="max-h-52 overflow-y-auto">
+                                {tiers.map((opt, optIdx) => {
+                                  const isCurrent = optIdx === idx;
+                                  return (
+                                    <button
+                                      key={optIdx}
+                                      type="button"
+                                      onClick={() => {
+                                        if (!isCurrent) assignTrackToTier(id, optIdx);
+                                        setOpenMenuTrackId(null);
+                                      }}
+                                      className={`flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-[11px] transition hover:bg-[var(--bg-elevated)] ${
+                                        isCurrent
+                                          ? "font-semibold text-[var(--accent-honey)]"
+                                          : "text-[var(--text-primary)]"
+                                      }`}
+                                    >
+                                      <span className="flex min-w-0 items-center gap-1.5">
+                                        <span
+                                          className="h-2 w-2 shrink-0 rounded-full"
+                                          style={{ backgroundColor: opt.color }}
+                                        />
+                                        <span className="truncate">
+                                          移至 {opt.label || `T${optIdx + 1}`}
+                                        </span>
+                                      </span>
+                                      {isCurrent && <Check size={11} className="shrink-0" />}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                              <div className="my-1 border-t border-[var(--border-subtle)]" />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  assignTrackToTier(id, null);
+                                  setOpenMenuTrackId(null);
+                                }}
+                                className="flex w-full items-center px-3 py-1.5 text-left text-[11px] font-medium text-[var(--status-danger)] transition hover:bg-[var(--status-danger)]/10"
+                              >
+                                移出排行榜
+                              </button>
+                            </div>
+                          )}
+                        </div>
                       </div>
                     );
                   })
@@ -366,6 +446,7 @@ export const MyTierBoardTab: React.FC<MyTierBoardTabProps> = ({
       <section
         onDragOver={(e) => {
           e.preventDefault();
+          e.dataTransfer.dropEffect = "move";
           setDragOverTier("pool");
         }}
         onDragLeave={() => setDragOverTier((cur) => (cur === "pool" ? null : cur))}
@@ -422,15 +503,28 @@ export const MyTierBoardTab: React.FC<MyTierBoardTabProps> = ({
                   key={track.id}
                   draggable
                   onDragStart={(e) => {
+                    setOpenMenuTrackId(null);
                     setDragTrackId(track.id);
+                    e.dataTransfer.effectAllowed = "move";
                     e.dataTransfer.setData("text/plain", track.id);
                   }}
-                  className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/70 p-2 text-xs hover:border-[var(--accent-honey)]/60"
+                  onDragEnd={() => {
+                    setDragTrackId(null);
+                    setDragOverTier(null);
+                  }}
+                  className={`flex cursor-grab select-none items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/70 p-2 text-xs transition hover:border-[var(--accent-honey)]/60 active:cursor-grabbing ${
+                    dragTrackId === track.id ? "opacity-50" : ""
+                  }`}
                 >
                   <div className="flex min-w-0 items-center gap-2">
                     <div className="h-9 w-9 shrink-0 overflow-hidden rounded-lg bg-[var(--bg-canvas)]">
                       {thumb ? (
-                        <img src={thumb} alt={track.title} className="h-full w-full object-cover" />
+                        <img
+                          src={thumb}
+                          alt={track.title}
+                          draggable={false}
+                          className="h-full w-full object-cover"
+                        />
                       ) : (
                         <div className="flex h-full w-full items-center justify-center text-[var(--text-secondary)]">
                           <Music2 size={14} />

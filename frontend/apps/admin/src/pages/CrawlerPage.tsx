@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useState } from "react";
 import {
   parseStreamTimestamps,
   type TrackCategory,
@@ -23,8 +23,24 @@ import {
   type CrawlerStepKey,
   type CrawlerStepState,
 } from "../components/CrawlerProgressPanel";
+import {
+  SlicePreviewTable,
+  validateSliceRow,
+  type EditableSliceRow,
+} from "../components/SlicePreviewTable";
 import { useAdminAuth } from "../state/AdminAuthContext";
 import { useToast } from "../state/ToastContext";
+
+const DEFAULT_SLICE_EXAMPLE =
+  "05:12-09:40 曲名示例 / 原唱示例\n12:15-16:30 第二首示例 / 原唱";
+
+function buildEditableSliceRows(raw: string): EditableSliceRow[] {
+  return parseStreamTimestamps(raw).map((item) => ({
+    ...item,
+    startText: item.startLabel,
+    endText: item.endLabel,
+  }));
+}
 
 export const CrawlerPage: React.FC = () => {
   const { api } = useAdminAuth();
@@ -44,12 +60,44 @@ export const CrawlerPage: React.FC = () => {
   const [localCoverFile, setLocalCoverFile] = useState<File | null>(null);
 
   const [streamUrl, setStreamUrl] = useState("");
-  const [timestampsRaw, setTimestampsRaw] = useState("05:12 曲名示例 / 原唱示例\n10:30 第二首示例 / 原唱");
+  const [timestampsRaw, setTimestampsRaw] = useState(DEFAULT_SLICE_EXAMPLE);
+  const [sliceRows, setSliceRows] = useState<EditableSliceRow[]>(() =>
+    buildEditableSliceRows(DEFAULT_SLICE_EXAMPLE)
+  );
   const [busy, setBusy] = useState(false);
   const [logs, setLogs] = useState<string[]>([]);
   const [pipeline, setPipeline] = useState<CrawlerPipelineState>(createIdlePipeline);
 
-  const parsedSlices = useMemo(() => parseStreamTimestamps(timestampsRaw), [timestampsRaw]);
+  const handleTimestampsTextChange = (nextRaw: string) => {
+    setTimestampsRaw(nextRaw);
+    setSliceRows(buildEditableSliceRows(nextRaw));
+  };
+
+  const handleChangeSliceRow = (id: string, patch: Partial<EditableSliceRow>) => {
+    setSliceRows((prev) => prev.map((row) => (row.id === id ? { ...row, ...patch } : row)));
+  };
+
+  const handleDeleteSliceRow = (id: string) => {
+    setSliceRows((prev) => prev.filter((row) => row.id !== id));
+  };
+
+  const handleAddSliceRow = () => {
+    setSliceRows((prev) => [
+      ...prev,
+      {
+        id: `slice-manual-${Date.now()}-${prev.length}`,
+        startSec: 0,
+        endSec: null,
+        startLabel: "00:00",
+        endLabel: "",
+        startText: "00:00",
+        endText: "",
+        endAutoInferred: false,
+        title: "",
+        originalArtist: "",
+      },
+    ]);
+  };
   const appendLog = (line: string) =>
     setLogs((prev) => [...prev.slice(-80), `[${new Date().toLocaleTimeString()}] ${line}`]);
   const setStep = (key: CrawlerStepKey, patch: Partial<CrawlerStepState>) =>
@@ -230,9 +278,29 @@ export const CrawlerPage: React.FC = () => {
 
   const handleBatchSlice = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!streamUrl.trim() || parsedSlices.length === 0) {
-      notify("请填写歌回 URL 并至少解析出 1 条有效时间戳", "error");
+    if (!streamUrl.trim() || sliceRows.length === 0) {
+      notify("请填写歌回 URL 并至少保留 1 条有效切片分段", "error");
       return;
+    }
+    const validatedSlices: {
+      start_sec: number;
+      end_sec: number | null;
+      title: string;
+      original_artist: string;
+    }[] = [];
+    for (let i = 0; i < sliceRows.length; i += 1) {
+      const row = sliceRows[i];
+      const check = validateSliceRow(row);
+      if (check.error || check.startSec === null) {
+        notify(`第 ${i + 1} 行切片有误：${check.error ?? "时间格式无效"}`, "error");
+        return;
+      }
+      validatedSlices.push({
+        start_sec: check.startSec,
+        end_sec: check.endSec,
+        title: row.title.trim(),
+        original_artist: row.originalArtist.trim(),
+      });
     }
     setBusy(true);
     setPipeline(createIdlePipeline());
@@ -240,20 +308,11 @@ export const CrawlerPage: React.FC = () => {
     try {
       saveToolConfig(toolCfg);
       setStep("download", { status: "running", percent: 0, detail: "正在下载歌回完整音轨..." });
-      appendLog(`开始本地后台线程歌回批量切片（共 ${parsedSlices.length} 段，本版不做歌词处理）...`);
+      appendLog(`开始本地后台线程歌回批量切片（共 ${validatedSlices.length} 段，本版不做歌词处理）...`);
       const stopPoll = startRustProgressPolling();
       let res;
       try {
-        res = await sliceStreamTracksLocal(
-          toolCfg,
-          streamUrl.trim(),
-          parsedSlices.map((s) => ({
-            start_sec: s.startSec,
-            end_sec: s.endSec,
-            title: s.title,
-            original_artist: s.originalArtist,
-          }))
-        );
+        res = await sliceStreamTracksLocal(toolCfg, streamUrl.trim(), validatedSlices);
       } finally {
         stopPoll();
       }
@@ -498,19 +557,26 @@ export const CrawlerPage: React.FC = () => {
             className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 outline-none"
           />
           <textarea
-            rows={5}
+            rows={4}
             value={timestampsRaw}
-            onChange={(e) => setTimestampsRaw(e.target.value)}
-            placeholder="每行格式：mm:ss 曲名 / 原唱"
-            className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 font-mono outline-none"
+            onChange={(e) => handleTimestampsTextChange(e.target.value)}
+            placeholder={"每行推荐起止区间：mm:ss-mm:ss 曲名 / 原唱（亦支持 hh:mm:ss-hh:mm:ss 或单时间戳）"}
+            className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 font-mono outline-none focus:border-[var(--accent-honey)]"
+          />
+          <SlicePreviewTable
+            rows={sliceRows}
+            disabled={busy}
+            onChangeRow={handleChangeSliceRow}
+            onDeleteRow={handleDeleteSliceRow}
+            onAddRow={handleAddSliceRow}
           />
           <div className="flex items-center justify-between">
             <span className="text-[var(--text-secondary)]">
-              已解析 {parsedSlices.length} 段切片（上传后默认存为草稿，便于逐首复核上架）
+              当前共 {sliceRows.length} 段待切片（上传后默认存为草稿，便于逐首复核上架）
             </span>
             <button
               type="submit"
-              disabled={busy || parsedSlices.length === 0}
+              disabled={busy || sliceRows.length === 0}
               className="rounded-xl bg-[var(--accent-honey)] px-5 py-2 font-semibold text-[#0b1020] disabled:opacity-50"
             >
               {busy ? "批量切片中..." : "开始本地批量切片上传"}
