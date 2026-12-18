@@ -65,6 +65,7 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const clearSession = useCallback(() => {
     const empty = { accessToken: null, refreshToken: null, mediaTicket: null };
+    tokensRef.current = empty;
     setUser(null);
     setTokens(empty);
     persist(null, empty);
@@ -87,6 +88,7 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             refreshToken: res.refresh_token,
             mediaTicket: res.media_ticket,
           };
+          tokensRef.current = next;
           setTokens(next);
           persist(user, next);
         },
@@ -106,6 +108,7 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         refreshToken: res.refresh_token,
         mediaTicket: res.media_ticket,
       };
+      tokensRef.current = nextTokens;
       setUser(res.user);
       setTokens(nextTokens);
       persist(res.user, nextTokens);

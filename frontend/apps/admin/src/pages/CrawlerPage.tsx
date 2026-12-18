@@ -1,21 +1,38 @@
 import React, { useState } from "react";
+import { parseStreamTimestamps, type TrackCategory } from "@honey-starlight/shared";
 import {
-  parseStreamTimestamps,
-  type TrackCategory,
-  type TrackSummary,
-} from "@honey-starlight/shared";
-import { CheckCircle2, CloudUpload, Scissors, Terminal, Wrench, Youtube } from "lucide-react";
+  CheckCircle2,
+  CloudUpload,
+  Disc3,
+  RotateCcw,
+  Scissors,
+  Terminal,
+  Trash2,
+  Wrench,
+  Youtube,
+} from "lucide-react";
 import {
   checkLocalTools,
   crawlSingleTrackLocal,
   getCrawlerProgress,
   isTauriDesktop,
   loadToolConfig,
-  readLocalFileAsBlob,
   saveToolConfig,
   sliceStreamTracksLocal,
   type LocalToolConfig,
 } from "../lib/adminDesktop";
+import {
+  clearCrawlerCheckpoint,
+  loadCrawlerCheckpoint,
+  summarizeCheckpoint,
+  type BatchSliceCheckpoint,
+  type CrawlerCheckpoint,
+  type SingleCrawlCheckpoint,
+} from "../lib/crawlerCheckpoint";
+import {
+  runBatchSliceUploadWithCheckpoint,
+  runSingleUploadWithCheckpoint,
+} from "../lib/crawlerUploadRunner";
 import {
   CrawlerProgressPanel,
   createIdlePipeline,
@@ -54,16 +71,22 @@ export const CrawlerPage: React.FC = () => {
   const [singleUrl, setSingleUrl] = useState("");
   const [singleTitle, setSingleTitle] = useState("");
   const [singleOriginalArtist, setSingleOriginalArtist] = useState("");
+  const [singleReleaseDate, setSingleReleaseDate] = useState("");
   const [singleCategory, setSingleCategory] = useState<TrackCategory>("cover");
   const [publishNow, setPublishNow] = useState(true);
   const [localAudioFile, setLocalAudioFile] = useState<File | null>(null);
   const [localCoverFile, setLocalCoverFile] = useState<File | null>(null);
 
   const [streamUrl, setStreamUrl] = useState("");
+  const [autoCreateLiveAlbum, setAutoCreateLiveAlbum] = useState(true);
+  const [liveAlbumTitleOverride, setLiveAlbumTitleOverride] = useState("");
+  const [liveReleaseDateOverride, setLiveReleaseDateOverride] = useState("");
+  const [slicePublishNow, setSlicePublishNow] = useState(false);
   const [timestampsRaw, setTimestampsRaw] = useState(DEFAULT_SLICE_EXAMPLE);
   const [sliceRows, setSliceRows] = useState<EditableSliceRow[]>(() =>
     buildEditableSliceRows(DEFAULT_SLICE_EXAMPLE)
   );
+  const [checkpoint, setCheckpoint] = useState<CrawlerCheckpoint | null>(() => loadCrawlerCheckpoint());
   const [busy, setBusy] = useState(false);
   const [logs, setLogs] = useState<string[]>([]);
   const [pipeline, setPipeline] = useState<CrawlerPipelineState>(createIdlePipeline);
@@ -152,18 +175,60 @@ export const CrawlerPage: React.FC = () => {
     }
   };
 
+  const handleResumeCheckpoint = async () => {
+    if (!checkpoint || busy) return;
+    setBusy(true);
+    setPipeline({
+      download: { status: "skipped", percent: 100, detail: "断点复用本地文件" },
+      transcode: { status: "skipped", percent: 100, detail: "断点跳过转码" },
+      create: { status: "running", percent: 10, detail: "恢复断点上传..." },
+      upload: { status: "idle", percent: 0, detail: "等待续传" },
+    });
+    appendLog(`从本地断点恢复任务：${summarizeCheckpoint(checkpoint)}`);
+    try {
+      const hooks = { api, appendLog, setStep, onCheckpointUpdated: setCheckpoint };
+      if (checkpoint.kind === "single") {
+        const res = await runSingleUploadWithCheckpoint(checkpoint, hooks);
+        appendLog(`断点续传完成！「${res.title}」已入库`);
+        notify(`「${res.title}」断点续传成功`, "success");
+      } else {
+        const res = await runBatchSliceUploadWithCheckpoint(checkpoint, hooks);
+        appendLog(
+          `断点续传完成！共 ${res.count} 首切片已入库${res.albumTitle ? `（已归入歌回专辑「${res.albumTitle}」）` : ""}`
+        );
+        notify(`歌回切片断点续传完成（${res.count} 首）`, "success");
+      }
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : typeof err === "string" ? err : "断点续传失败";
+      setStep("upload", { status: "error", detail: msg.slice(0, 48) });
+      appendLog(`断点续传中断: ${msg}（进度已保留，可稍后再次点击继续）`);
+      notify(msg.slice(0, 140), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDiscardCheckpoint = () => {
+    clearCrawlerCheckpoint();
+    setCheckpoint(null);
+    appendLog("已手动清除未完成的本地上传断点记录");
+    notify("已清除本地断点", "info");
+  };
+
   const handleSingleImport = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
     setPipeline(createIdlePipeline());
     let currentStep: CrawlerStepKey = "download";
     try {
-      let audioToUpload = localAudioFile;
-      let coverToUpload = localCoverFile;
       let title = singleTitle.trim();
+      let releaseDate = singleReleaseDate.trim() || null;
       let durationSec = 0;
+      let audioPath = "";
+      let coverPath: string | null = null;
 
-      if (!audioToUpload && singleUrl.trim()) {
+      if (!localAudioFile && singleUrl.trim()) {
         saveToolConfig(toolCfg);
         setStep("download", { status: "running", percent: 0, detail: "准备启动 yt-dlp..." });
         appendLog(`正在本机后台线程调用 yt-dlp + ffmpeg 采集并转码 M4A 192kbps: ${singleUrl.trim()}`);
@@ -173,10 +238,12 @@ export const CrawlerPage: React.FC = () => {
           setStep("download", { status: "done", percent: 100, detail: "音轨与封面下载完成" });
           setStep("transcode", { status: "done", percent: 100, detail: "M4A 192kbps 转码完成" });
           title = title || crawled.title;
+          releaseDate = releaseDate || crawled.release_date;
           durationSec = crawled.duration_sec;
-          audioToUpload = await readLocalFileAsBlob(crawled.audio_path, "audio/mp4");
-          if (crawled.cover_path) {
-            coverToUpload = await readLocalFileAsBlob(crawled.cover_path, "image/jpeg");
+          audioPath = crawled.audio_path;
+          coverPath = crawled.cover_path;
+          if (crawled.release_date) {
+            appendLog(`自动提取视频发布日期：${crawled.release_date}`);
           }
         } finally {
           stopPoll();
@@ -186,79 +253,41 @@ export const CrawlerPage: React.FC = () => {
         setStep("transcode", { status: "skipped", percent: 100, detail: "本地直传免转码" });
       }
 
-      if (!audioToUpload) {
+      if (!audioPath && !localAudioFile) {
         throw new Error("请填写 YouTube/B站链接（桌面端采集）或直接选择本地音频文件");
       }
 
-      const maxAudioBytes = 500 * 1024 * 1024;
-      const audioSizeMb = (audioToUpload.size / (1024 * 1024)).toFixed(1);
-      if (audioToUpload.size > maxAudioBytes) {
-        throw new Error(
-          `音频体积 ${audioSizeMb} MB 超过单文件 500 MB 上限，建议改用「歌回批量切片」按单曲拆分上传`
-        );
-      }
-
-      currentStep = "create";
-      title = title || audioToUpload.name.replace(/\.[^.]+$/, "");
-      setStep("create", { status: "running", percent: 45, detail: `创建「${title}」...` });
-      appendLog(`正在云端创建曲目记录「${title}」...`);
-      const created = await api.post<TrackSummary>("/api/v1/admin/tracks", {
-        title,
-        artist: "HACHI",
-        category: singleCategory,
-        release_type:
-          singleCategory === "cover"
-            ? "cover"
-            : singleCategory === "live"
-              ? "live"
-              : "single",
-        vocal: "solo",
-        original_artist: singleOriginalArtist.trim() || null,
-        duration_sec: Math.round(durationSec),
-        status: publishNow ? "published" : "draft",
-        source_url: singleUrl.trim() || null,
-      });
-      setStep("create", { status: "done", percent: 100, detail: "曲目记录已创建" });
-
       currentStep = "upload";
-      setStep("upload", { status: "running", percent: 0, detail: `准备上传（${audioSizeMb} MB）...` });
-      appendLog(`正在上传转码后的音频到阿里云后端（${audioSizeMb} MB）...`);
-      const audioFd = new FormData();
-      audioFd.append("file", audioToUpload);
-      if (durationSec > 0) audioFd.append("duration_sec", String(Math.round(durationSec)));
-      try {
-        await api.uploadWithProgress(
-          `/api/v1/admin/tracks/${created.id}/audio`,
-          audioFd,
-          (loaded, total, pct) => {
-            const loadedMb = (loaded / (1024 * 1024)).toFixed(1);
-            const totalMb = (total / (1024 * 1024)).toFixed(1);
-            setStep("upload", {
-              status: "running",
-              percent: Math.min(pct, coverToUpload ? 95 : 100),
-              detail: `${loadedMb} / ${totalMb} MB`,
-            });
-          }
-        );
-      } catch (uploadErr) {
-        await api.delete(`/api/v1/admin/tracks/${created.id}`).catch(() => undefined);
-        appendLog("音频上传失败，已自动清理未绑定音频的空曲目记录");
-        throw uploadErr;
-      }
+      title = title || (localAudioFile ? localAudioFile.name.replace(/\.[^.]+$/, "") : "Untitled");
+      const singleCp: SingleCrawlCheckpoint = {
+        kind: "single",
+        createdAt: new Date().toISOString(),
+        title,
+        originalArtist: singleOriginalArtist.trim(),
+        category: singleCategory,
+        releaseDate,
+        publishNow,
+        durationSec,
+        sourceUrl: singleUrl.trim() || null,
+        audioPath,
+        coverPath,
+        trackId: null,
+        audioUploaded: false,
+        coverUploaded: !coverPath && !localCoverFile,
+      };
+      await runSingleUploadWithCheckpoint(
+        singleCp,
+        { api, appendLog, setStep, onCheckpointUpdated: setCheckpoint },
+        { audioFile: localAudioFile, coverFile: localCoverFile }
+      );
 
-      if (coverToUpload) {
-        setStep("upload", { status: "running", percent: 96, detail: "正在上传封面图..." });
-        appendLog("正在上传封面并生成缩略图/高清图...");
-        const coverFd = new FormData();
-        coverFd.append("file", coverToUpload);
-        await api.post(`/api/v1/admin/tracks/${created.id}/cover`, coverFd);
-      }
-      setStep("upload", { status: "done", percent: 100, detail: `已上传 ${audioSizeMb} MB` });
-
-      appendLog(`导入完成！「${title}」已入库（${publishNow ? "已上架" : "草稿"}）`);
+      appendLog(
+        `导入完成！「${title}」已入库（${publishNow ? "已上架" : "草稿"}${releaseDate ? ` · 发布日 ${releaseDate}` : ""}）`
+      );
       notify(`「${title}」导入并上传成功`, "success");
       setSingleUrl("");
       setSingleTitle("");
+      setSingleReleaseDate("");
       setLocalAudioFile(null);
       setLocalCoverFile(null);
     } catch (err) {
@@ -318,62 +347,48 @@ export const CrawlerPage: React.FC = () => {
       }
       setStep("download", { status: "done", percent: 100, detail: "歌回音轨下载完成" });
       setStep("transcode", { status: "done", percent: 100, detail: `共完成 ${res.items.length} 段切片` });
-      const coverBlob = res.cover_path
-        ? await readLocalFileAsBlob(res.cover_path, "image/jpeg")
-        : null;
-
-      const totalItems = Math.max(1, res.items.length);
-      for (let i = 0; i < res.items.length; i++) {
-        const item = res.items[i];
-        currentStep = "create";
-        setStep("create", {
-          status: "running",
-          percent: Math.round(((i + 0.5) / totalItems) * 100),
-          detail: `创建 ${i + 1}/${res.items.length}「${item.title}」`,
-        });
-        appendLog(`上传切片「${item.title}」(${i + 1}/${res.items.length})...`);
-        const created = await api.post<TrackSummary>("/api/v1/admin/tracks", {
-          title: item.title,
-          artist: "HACHI",
-          category: "live",
-          release_type: "stream_cut",
-          vocal: "solo",
-          original_artist: item.original_artist || null,
-          duration_sec: Math.round(item.duration_sec),
-          status: "draft",
-          source_url: streamUrl.trim(),
-          notes: "歌回切片音频（v1 免歌词处理）",
-        });
-
-        currentStep = "upload";
-        const audioBlob = await readLocalFileAsBlob(item.audio_path, "audio/mp4");
-        const fd = new FormData();
-        fd.append("file", audioBlob);
-        fd.append("duration_sec", String(Math.round(item.duration_sec)));
-        try {
-          await api.uploadWithProgress(`/api/v1/admin/tracks/${created.id}/audio`, fd, (_l, _t, pct) => {
-            const batchPct = Math.round(((i + pct / 100) / totalItems) * 100);
-            setStep("upload", {
-              status: "running",
-              percent: batchPct,
-              detail: `切片 ${i + 1}/${res.items.length} · ${pct}%`,
-            });
-          });
-        } catch (uploadErr) {
-          await api.delete(`/api/v1/admin/tracks/${created.id}`).catch(() => undefined);
-          appendLog(`切片「${item.title}」音频上传失败，已自动清理空曲目记录`);
-          throw uploadErr;
-        }
-        if (coverBlob) {
-          const cfd = new FormData();
-          cfd.append("file", coverBlob);
-          await api.post(`/api/v1/admin/tracks/${created.id}/cover`, cfd);
-        }
+      if (res.release_date) {
+        appendLog(`自动提取歌回视频标题「${res.stream_title}」与发布日期 ${res.release_date}`);
+      } else {
+        appendLog(`自动提取歌回视频标题「${res.stream_title}」`);
       }
-      setStep("create", { status: "done", percent: 100, detail: `已创建 ${res.items.length} 首草稿` });
-      setStep("upload", { status: "done", percent: 100, detail: `全部 ${res.items.length} 段已上传` });
-      appendLog(`批量切片完成，共上传 ${res.items.length} 首草稿曲目`);
-      notify(`歌回切片批量上传完成（${res.items.length} 首）`, "success");
+
+      currentStep = "upload";
+      const batchCp: BatchSliceCheckpoint = {
+        kind: "slice",
+        createdAt: new Date().toISOString(),
+        streamUrl: streamUrl.trim(),
+        streamTitle: res.stream_title,
+        releaseDate: liveReleaseDateOverride.trim() || res.release_date,
+        publishNow: slicePublishNow,
+        autoCreateAlbum: autoCreateLiveAlbum,
+        albumTitle: liveAlbumTitleOverride.trim() || res.stream_title,
+        albumId: null,
+        albumCoverUploaded: false,
+        coverPath: res.cover_path,
+        items: res.items.map((item, idx) => ({
+          index: idx,
+          title: item.title,
+          originalArtist: item.original_artist,
+          durationSec: item.duration_sec,
+          audioPath: item.audio_path,
+          trackId: null,
+          audioUploaded: false,
+          coverUploaded: !res.cover_path,
+        })),
+      };
+      const done = await runBatchSliceUploadWithCheckpoint(batchCp, {
+        api,
+        appendLog,
+        setStep,
+        onCheckpointUpdated: setCheckpoint,
+      });
+      appendLog(
+        `批量切片完成！共上传 ${done.count} 首（${slicePublishNow ? "已直接上架" : "草稿"}）${
+          done.albumTitle ? `，并已归入歌回专辑「${done.albumTitle}」` : ""
+        }`
+      );
+      notify(`歌回切片批量上传完成（${done.count} 首）`, "success");
     } catch (err) {
       const msg =
         err instanceof Error
@@ -382,7 +397,7 @@ export const CrawlerPage: React.FC = () => {
             ? err
             : "歌回切片失败";
       setStep(currentStep, { status: "error", detail: msg.slice(0, 48) });
-      appendLog(`错误: ${msg}`);
+      appendLog(`错误: ${msg}（本地切片文件与上传断点已保存，可直接点击上方「从断点继续上传」）`);
       notify(msg.slice(0, 140), "error");
     } finally {
       setBusy(false);
@@ -398,6 +413,37 @@ export const CrawlerPage: React.FC = () => {
           {!desktop ? " · 当前为浏览器预览，URL 自动爬取需在 Tauri 桌面 .exe 运行（本地文件上传可直接测试）" : ""}
         </p>
       </div>
+
+      {checkpoint && (
+        <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--accent-honey)]/50 bg-[var(--accent-honey-soft)] px-4 py-3">
+          <div className="space-y-0.5">
+            <p className="font-semibold text-[var(--accent-honey)]">
+              检测到未完成的本地采集上传断点（不会重复建歌）
+            </p>
+            <p className="text-[11px] text-[var(--text-primary)]">
+              {summarizeCheckpoint(checkpoint)}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleResumeCheckpoint()}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent-honey)] px-3.5 py-1.5 font-semibold text-[#0b1020] disabled:opacity-50"
+            >
+              <RotateCcw size={13} /> 从断点继续上传
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleDiscardCheckpoint}
+              className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-strong)] px-3 py-1.5 text-[var(--text-secondary)] hover:text-[var(--status-danger)] disabled:opacity-50"
+            >
+              <Trash2 size={12} /> 清除断点
+            </button>
+          </div>
+        </section>
+      )}
 
       <section className="hs-glass space-y-3 rounded-2xl p-4">
         <div className="flex items-center justify-between">
@@ -478,11 +524,11 @@ export const CrawlerPage: React.FC = () => {
             placeholder="粘贴 YouTube / B站单曲视频 URL（桌面版将自动本地 yt-dlp 下载并转码 M4A 192k）"
             className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 outline-none focus:border-[var(--accent-honey)]"
           />
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
             <input
               value={singleTitle}
               onChange={(e) => setSingleTitle(e.target.value)}
-              placeholder="曲名（留空则自动取视频标题或文件名）"
+              placeholder="曲名（留空自动取视频标题）"
               className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 outline-none"
             />
             <input
@@ -501,7 +547,17 @@ export const CrawlerPage: React.FC = () => {
               <option value="live">现场 / 歌回 Live（免歌词）</option>
               <option value="collab">合作 Collab</option>
             </select>
+            <input
+              type="date"
+              value={singleReleaseDate}
+              onChange={(e) => setSingleReleaseDate(e.target.value)}
+              title="独立发布日期（留空自动提取视频发布日期，不跟随专辑）"
+              className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 outline-none"
+            />
           </div>
+          <p className="text-[11px] text-[var(--text-secondary)]">
+            发布日期留空时，URL 采集将自动从视频元数据提取发布日；单曲发布时间保持独立，不跟随专辑日期。
+          </p>
 
           <div className="grid grid-cols-2 gap-3">
             <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-[var(--border-strong)] p-3 hover:border-[var(--accent-honey)]">
@@ -553,9 +609,37 @@ export const CrawlerPage: React.FC = () => {
           <input
             value={streamUrl}
             onChange={(e) => setStreamUrl(e.target.value)}
-            placeholder="粘贴歌回长视频 URL"
+            placeholder="粘贴歌回长视频 URL（自动提取视频标题、发布日期与封面）"
             className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 outline-none"
           />
+          <div className="space-y-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/50 p-3">
+            <label className="flex cursor-pointer items-center gap-2 font-medium text-[var(--text-primary)]">
+              <input
+                type="checkbox"
+                checked={autoCreateLiveAlbum}
+                onChange={(e) => setAutoCreateLiveAlbum(e.target.checked)}
+                className="accent-[var(--accent-honey)]"
+              />
+              <Disc3 size={14} className="text-[var(--accent-honey)]" />
+              自动以歌回标题和封面创建歌回专辑，并将全部切片按序归集（切片发布日期统一跟随专辑）
+            </label>
+            <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+              <input
+                value={liveAlbumTitleOverride}
+                disabled={!autoCreateLiveAlbum}
+                onChange={(e) => setLiveAlbumTitleOverride(e.target.value)}
+                placeholder="歌回专辑名（留空则自动采用视频完整标题）"
+                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-solid)] px-3 py-1.5 outline-none disabled:opacity-45"
+              />
+              <input
+                type="date"
+                value={liveReleaseDateOverride}
+                onChange={(e) => setLiveReleaseDateOverride(e.target.value)}
+                title="歌回发布日期（留空则自动取视频发布日期，歌回专辑与切片同步采用）"
+                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-solid)] px-3 py-1.5 outline-none"
+              />
+            </div>
+          </div>
           <textarea
             rows={4}
             value={timestampsRaw}
@@ -570,10 +654,16 @@ export const CrawlerPage: React.FC = () => {
             onDeleteRow={handleDeleteSliceRow}
             onAddRow={handleAddSliceRow}
           />
-          <div className="flex items-center justify-between">
-            <span className="text-[var(--text-secondary)]">
-              当前共 {sliceRows.length} 段待切片（上传后默认存为草稿，便于逐首复核上架）
-            </span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="flex cursor-pointer items-center gap-2 text-[var(--text-secondary)]">
+              <input
+                type="checkbox"
+                checked={slicePublishNow}
+                onChange={(e) => setSlicePublishNow(e.target.checked)}
+                className="accent-[var(--accent-honey)]"
+              />
+              上传完成后直接上架（取消则存为草稿；纯草稿专辑在用户端自动隐藏，共 {sliceRows.length} 段）
+            </label>
             <button
               type="submit"
               disabled={busy || sliceRows.length === 0}

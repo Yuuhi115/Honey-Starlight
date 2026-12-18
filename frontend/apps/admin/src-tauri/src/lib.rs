@@ -1,9 +1,9 @@
 mod crawler;
 
 use crawler::{
-    find_first_with_prefix, new_cmd, run_ffmpeg_stream, run_yt_dlp_stream, work_dir,
-    CrawlerProgressSnapshot, CrawlerProgressState, LocalCrawlResult, LocalSliceItemResult,
-    SliceBatchResult, SliceSegmentInput,
+    find_first_with_prefix, new_cmd, parse_info_json_metadata, run_ffmpeg_stream,
+    run_yt_dlp_stream, work_dir, CrawlerProgressSnapshot, CrawlerProgressState, LocalCrawlResult,
+    LocalSliceItemResult, SliceBatchResult, SliceSegmentInput,
 };
 use serde::Serialize;
 use std::fs;
@@ -113,20 +113,10 @@ async fn crawl_single_track(
         logs.push("yt-dlp 音轨与封面下载完成".into());
         progress.push_log("yt-dlp 音轨与封面下载完成");
 
-        let mut title = "Untitled".to_string();
-        let mut duration_sec = 0.0_f64;
-        if let Some(info_path) = find_first_with_prefix(&job, "source", &["json"]) {
-            if let Ok(raw) = fs::read_to_string(info_path) {
-                if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
-                    if let Some(t) = val.get("title").and_then(|v| v.as_str()) {
-                        title = t.to_string();
-                    }
-                    if let Some(d) = val.get("duration").and_then(|v| v.as_f64()) {
-                        duration_sec = d;
-                    }
-                }
-            }
-        }
+        let (parsed_title, parsed_duration, release_date) =
+            parse_info_json_metadata(&job, "source");
+        let title = parsed_title.unwrap_or_else(|| "Untitled".to_string());
+        let duration_sec = parsed_duration.unwrap_or(0.0);
 
         let raw_audio = find_first_with_prefix(
             &job,
@@ -173,6 +163,7 @@ async fn crawl_single_track(
         Ok(LocalCrawlResult {
             title,
             duration_sec,
+            release_date,
             audio_path: final_audio.to_string_lossy().to_string(),
             cover_path,
             source_url: url,
@@ -211,6 +202,7 @@ async fn slice_stream_tracks(
             "node",
             "--ffmpeg-location",
             &ffmpeg_path,
+            "--write-info-json",
             "--write-thumbnail",
             "--convert-thumbnails",
             "jpg",
@@ -242,6 +234,9 @@ async fn slice_stream_tracks(
             &["webm", "m4a", "opus", "mp3", "mp4", "mkv", "ogg", "wav"],
         )
         .ok_or_else(|| "未找到下载的歌回音轨文件".to_string())?;
+
+        let (parsed_stream_title, _, release_date) = parse_info_json_metadata(&job, "stream");
+        let stream_title = parsed_stream_title.unwrap_or_else(|| "HACHI 深夜歌回录播".to_string());
 
         let cover_path =
             find_first_with_prefix(&job, "stream", &["jpg", "jpeg", "png", "webp"])
@@ -298,6 +293,8 @@ async fn slice_stream_tracks(
         progress.update("transcode", 100, "全部切片转码完成");
         progress.finish(true, "歌回批量切片转码完成");
         Ok(SliceBatchResult {
+            stream_title,
+            release_date,
             items,
             cover_path,
             logs,

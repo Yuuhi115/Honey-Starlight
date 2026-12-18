@@ -132,6 +132,7 @@
 - `POST /api/v1/tracks/{track_id}/play-ticket`：返回 `{ "stream_url": "/api/v1/media/stream/{track_id}?ticket=...", "expires_at": "iso8601", "audio_sha256": "...", "audio_size_bytes": 5892341 }`。
 - `GET /api/v1/media/stream/{track_id}?ticket=...`：支持 `Range` 头的音频流响应（200/206）。
 - `GET /api/v1/albums`：返回专辑列表 `{ items: AlbumSummary[], total }`；`AlbumSummary` 含 `id, title, release_date, release_type, description, cover_thumb_url, cover_full_url, track_count`。
+  - **M3.2 过滤规则**：用户端 `GET /api/v1/albums` 与 `GET /api/v1/search`（`albums` 字段）仅返回至少包含 1 首已上架曲目（`track_count > 0`）的专辑，避免刚创建的纯草稿歌回专辑在用户端露出空专辑；管理员端 `GET /api/v1/admin/albums` 继续返回全部专辑（含 0 首草稿专辑）。
 - `GET /api/v1/albums/{album_id}`：返回 `{ album: AlbumSummary, tracks: TrackSummary[], comment_count: int }`。
 - `GET /api/v1/original-artists`：返回被翻唱原唱聚合列表 `{ items: [{ "name": "米津玄師", "track_count": 6 }] }`。
   - **M3.1 过滤规则（规则 A）**：仅统计 `status == "published"`、`category != "original"`、`original_artist` 非空且 `lower(trim(original_artist)) != "hachi"` 的曲目；`GET /api/v1/search` 中的 `original_artists` 聚合与该规则严格保持一致。
@@ -382,6 +383,7 @@
 
 ### 8.2 专辑管理
 - `GET /api/v1/admin/albums` / `POST /api/v1/admin/albums` / `PATCH /api/v1/admin/albums/{album_id}` / `DELETE /api/v1/admin/albums/{album_id}`。
+  - **M3.2 歌回专辑发布时间联动规则**：当 `PATCH /api/v1/admin/albums/{album_id}` 更新了一张歌回专辑（`album.release_type == "live"`）的 `release_date`（即请求体显式传入 `release_date`）时，后端在同一事务内自动将该专辑下所有歌回切片曲目（`track.album_id == album.id` 且 `track.release_type == "stream_cut"` 或 `track.category == "live"`）的 `release_date` 同步更新为该值；普通专辑（`album` / `ep` / `single` / `cover`）及非歌回单曲保持完全独立，绝不联动修改。
 - `POST /api/v1/admin/albums/{album_id}/cover`（`multipart/form-data`）：上传并生成专辑缩略/高清封面。
 
 ### 8.3 邀请码与用户治理

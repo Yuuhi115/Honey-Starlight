@@ -75,6 +75,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const clearSession = useCallback(() => {
     const empty = { accessToken: null, refreshToken: null, mediaTicket: null };
+    tokensRef.current = empty;
     setUser(null);
     setTokens(empty);
     persist(null, empty);
@@ -97,6 +98,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             refreshToken: res.refresh_token,
             mediaTicket: res.media_ticket,
           };
+          tokensRef.current = next;
           setTokens(next);
           persist(user, next);
         },
@@ -125,6 +127,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         refreshToken: res.refresh_token,
         mediaTicket: res.media_ticket,
       };
+      tokensRef.current = nextTokens;
       setUser(res.user);
       setTokens(nextTokens);
       persist(res.user, nextTokens);

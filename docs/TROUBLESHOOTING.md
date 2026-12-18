@@ -6,6 +6,47 @@
 
 ---
 
+## BUG-009（M3.2 / 2026-12-19）：采集曲目 `release_date` 恒为空 & 草稿歌回空专辑会在用户端露出
+
+- **影响范围**：管理员端 `lib.rs` / `CrawlerPage.tsx`、后端 `catalog.py` / `admin.py`
+- **错误现象**：
+  1. 数据库中所有通过 `yt-dlp` 采集的单曲与歌回切片 `release_date` 字段均为空；
+  2. 若歌回采集自动创建新专辑而切片暂存为草稿，用户端「专辑」列表会展示 `0 首` 空专辑。
+- **根本原因**：
+  1. `lib.rs` 仅从 `source.info.json` 提取了 `title` 与 `duration`，未读取 `release_date` / `upload_date`，且 `slice_stream_tracks` 未启用 `--write-info-json`；
+  2. `backend/app/catalog.py` 中 `list_albums(published=True)` 未过滤 `track_count > 0`。
+- **修复方案**（M3.2 / `v0.3.2`）：
+  - Rust 侧统一解析 `release_date || upload_date` 为 `YYYY-MM-DD`，单曲独立传参、歌回切片支持自动建 `live` 专辑并共享视频发布日；
+  - 后端用户端 `list_albums(published=True)` 仅返回 `track_count > 0` 的专辑，并在 `PATCH /api/v1/admin/albums/{id}` 修改 `live` 专辑 `release_date` 时联动同步其下属歌回切片日期（普通专辑与单曲保持独立）。
+
+---
+
+## BUG-008（M3.2 / 2026-12-19）：超过 30 分钟后双端偶发「登录凭据或票据已过期」中断采集或退出登录
+
+- **影响范围**：共享层 `client.ts`、用户端 `AuthContext.tsx`、管理员端 `AdminAuthContext.tsx`
+- **错误现象**：单曲/歌回长任务耗时超过 30 分钟，或隔半小时重新打开用户端时，界面报错「登录凭据或票据已过期」，上传中断或直接被踢回登录页。
+- **根本原因（React Ref 异步竞态）**：
+  - 后端 `access_token` 有效期 30 分钟（`1800s`），`refresh_token` 有效期 30 天且 Redis Sorted Set 支持多端并发登录；
+  - 满 30 分钟撞上 `401` 时，`ApiClient.tryRefresh()` 明明已经成功换回新 Token 并调用 `onTokensRefreshed(res)`，但双端 AuthContext 仅调用了异步 `setTokens(next)`，**未同步写入 `tokensRef.current = next`**；
+  - `ApiClient` 在下一微任务立刻重发请求时，从 `tokensRef.current` 读到的仍是过期旧 Token，再次触发 `401` 并因 `_retried = true` 直接报错失败。
+- **修复方案**（M3.2 / `v0.3.2`）：
+  - 在 `AuthContext.tsx` 与 `AdminAuthContext.tsx` 的 `onTokensRefreshed`、`login`/`applyAuthResponse`、`clearSession` 中全部**同步更新 `tokensRef.current`**；
+  - `ApiClient` 重试时直接透传刚刷新得到的 `access_token`，并提供 `ensureFreshToken()` 供长采集任务在每步上传前主动检查 JWT `exp`（剩余 < 5 分钟提前静默续期）；
+  - 管理员端同步新增本地分阶段断点检查点（`crawlerCheckpoint.ts`），即使断网中断也可一键跳过下载转码与已上传曲目继续续传，杜绝重复建歌。
+- **防复发规范**：凡是供 `ApiClient` / 异步回调立即读取的 React `useRef` 状态，更新 `setState` 时必须**同步更新 `ref.current`**，切勿等待下一次 React 渲染周期。
+
+---
+
+## BUG-007（M3.2 / 2026-12-19）：梯度排行已分级卡片展开下拉菜单被下方梯度行遮挡
+
+- **影响范围**：用户端 `Honey & Starlight`（`MyTierBoardTab.tsx`）
+- **错误现象**：`S` 行的已分级卡片点击右侧 `⌄` 展开菜单后，除第一项外其余选项全部被紧邻的 `A` 行、`B` 行卡片挡住。
+- **根本原因**：每条梯度行都使用了毛玻璃类 `hs-glass`（含 `backdrop-filter: blur(...)`），按 CSS 规范会创建独立层叠上下文（Stacking Context）；子菜单即使设置 `z-50` 也无法跨越父行层叠边界，会被 DOM 顺序靠后的兄弟梯度行覆盖。
+- **修复方案**（M3.2 / `v0.3.2`）：将打开的卡片下拉菜单改为 `createPortal(..., document.body)` 固定定位渲染，自动计算视口空间（靠近底部自动向上弹出）并在滚动/缩放/Esc/点击外部时自动关闭。
+- **防复发规范**：任何位于 `backdrop-filter` / `transform` / `overflow` 容器内的浮层下拉菜单，一律使用 `Portal` 挂载到 `document.body`。
+
+---
+
 ## BUG-006（M3.1 / 2026-12-19）：`yt-dlp` 采集报 `WARNING: No title found` 中断且真实 `ERROR:` 被吞
 
 - **影响范围**：管理员端 `Honey & Starlight Studio`（单曲采集、歌回批量切片）

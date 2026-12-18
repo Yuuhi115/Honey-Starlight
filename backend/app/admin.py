@@ -7,7 +7,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from pydantic import TypeAdapter, ValidationError
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import delete, func, or_, select, update
 
 from .auth import locked_user
 from .catalog import (
@@ -208,6 +208,11 @@ def create_album(body: AlbumCreate, db: DB):
 def update_album(album_id: UUID, body: AlbumUpdate, db: DB):
     album = lock_album(db, album_id)
     update_fields(album, body)
+    if "release_date" in body.model_fields_set and album.release_type == "live":
+        db.execute(update(Track).where(
+            Track.album_id == album.id,
+            or_(Track.release_type == "stream_cut", Track.category == "live"),
+        ).values(release_date=album.release_date, updated_at=utcnow()))
     db.commit()
     return get_album_summary(db, album.id, published=False)
 

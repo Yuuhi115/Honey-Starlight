@@ -154,6 +154,10 @@ def get_album_summary(db: DB, album_id: UUID, *, published: bool):
 
 def list_albums(db: DB, *, published: bool, q: str | None = None, limit: int | None = None):
     statement = album_query(published).order_by(Album.release_date.desc().nulls_last(), Album.title, Album.id)
+    if published:
+        statement = statement.where(select(Track.id).where(
+            Track.album_id == Album.id, Track.status == "published"
+        ).exists())
     if q:
         statement = statement.where(contains(Album.title, q))
     return [album_summary(*row) for row in db.execute(statement.limit(limit))]

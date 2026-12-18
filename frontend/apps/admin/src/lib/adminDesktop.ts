@@ -25,6 +25,7 @@ export interface ToolCheckResult {
 export interface LocalCrawlResult {
   title: string;
   duration_sec: number;
+  release_date: string | null;
   audio_path: string;
   cover_path: string | null;
   source_url: string;
@@ -104,7 +105,13 @@ export async function sliceStreamTracksLocal(
   config: LocalToolConfig,
   url: string,
   segments: SliceSegmentInput[]
-): Promise<{ items: LocalSliceItemResult[]; cover_path: string | null; logs: string[] }> {
+): Promise<{
+  stream_title: string;
+  release_date: string | null;
+  items: LocalSliceItemResult[];
+  cover_path: string | null;
+  logs: string[];
+}> {
   return invokeTauri("slice_stream_tracks", {
     ytDlpPath: config.ytDlpPath,
     ffmpegPath: config.ffmpegPath,

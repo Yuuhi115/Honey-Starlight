@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   CATEGORY_LABELS,
   type TierDefinition,
@@ -68,26 +69,37 @@ export const MyTierBoardTab: React.FC<MyTierBoardTabProps> = ({
   const [saving, setSaving] = useState(false);
   const [dragTrackId, setDragTrackId] = useState<string | null>(null);
   const [dragOverTier, setDragOverTier] = useState<number | "pool" | null>(null);
-  const [openMenuTrackId, setOpenMenuTrackId] = useState<string | null>(null);
+  const [openMenu, setOpenMenu] = useState<{
+    trackId: string;
+    tierIdx: number;
+    left: number;
+    top: number;
+    openUp: boolean;
+  } | null>(null);
   const boardRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!openMenuTrackId) return;
+    if (!openMenu) return;
     const handlePointerDown = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
       if (target?.closest("[data-tier-card-menu]")) return;
-      setOpenMenuTrackId(null);
+      setOpenMenu(null);
     };
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpenMenuTrackId(null);
+      if (e.key === "Escape") setOpenMenu(null);
     };
+    const handleRepositionClose = () => setOpenMenu(null);
     window.addEventListener("mousedown", handlePointerDown);
     window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("scroll", handleRepositionClose, true);
+    window.addEventListener("resize", handleRepositionClose);
     return () => {
       window.removeEventListener("mousedown", handlePointerDown);
       window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("scroll", handleRepositionClose, true);
+      window.removeEventListener("resize", handleRepositionClose);
     };
-  }, [openMenuTrackId]);
+  }, [openMenu]);
 
   const [poolQuery, setPoolQuery] = useState(initialFilterQuery);
   const [poolCategory, setPoolCategory] = useState<TrackCategory | "all">("all");
@@ -325,13 +337,13 @@ export const MyTierBoardTab: React.FC<MyTierBoardTabProps> = ({
                     const track = trackMap.get(id);
                     if (!track) return null;
                     const thumb = api.resolveAssetUrl(track.cover_thumb_url);
-                    const isMenuOpen = openMenuTrackId === id;
+                    const isMenuOpen = openMenu?.trackId === id;
                     return (
                       <div
                         key={id}
                         draggable
                         onDragStart={(e) => {
-                          setOpenMenuTrackId(null);
+                          setOpenMenu(null);
                           setDragTrackId(id);
                           e.dataTransfer.effectAllowed = "move";
                           e.dataTransfer.setData("text/plain", id);
@@ -342,7 +354,7 @@ export const MyTierBoardTab: React.FC<MyTierBoardTabProps> = ({
                         }}
                         className={`group relative flex cursor-grab select-none items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/90 py-1.5 pl-1.5 pr-1.5 text-xs shadow-sm transition active:cursor-grabbing ${
                           dragTrackId === id ? "opacity-50" : "hover:border-[var(--accent-honey)]/50"
-                        } ${isMenuOpen ? "z-40" : "z-0"}`}
+                        }`}
                       >
                         <button
                           type="button"
@@ -369,12 +381,25 @@ export const MyTierBoardTab: React.FC<MyTierBoardTabProps> = ({
                         <div className="max-w-[136px] min-w-0">
                           <p className="truncate font-medium text-[var(--text-primary)]">{track.title}</p>
                         </div>
-                        <div className="relative" data-tier-card-menu>
+                        <div data-tier-card-menu>
                           <button
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              setOpenMenuTrackId((cur) => (cur === id ? null : id));
+                              if (isMenuOpen) {
+                                setOpenMenu(null);
+                                return;
+                              }
+                              const rect = e.currentTarget.getBoundingClientRect();
+                              const menuWidth = 152;
+                              const estimatedHeight = Math.min(260, tiers.length * 30 + 48);
+                              const openUp = window.innerHeight - rect.bottom < estimatedHeight + 16;
+                              const left = Math.max(
+                                12,
+                                Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 12)
+                              );
+                              const top = openUp ? rect.top - 6 : rect.bottom + 6;
+                              setOpenMenu({ trackId: id, tierIdx: idx, left, top, openUp });
                             }}
                             className={`flex h-6 w-6 items-center justify-center rounded-lg text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)] ${
                               isMenuOpen ? "bg-[var(--bg-surface)] text-[var(--accent-honey)]" : ""
@@ -386,52 +411,6 @@ export const MyTierBoardTab: React.FC<MyTierBoardTabProps> = ({
                               className={`transition-transform ${isMenuOpen ? "rotate-180" : ""}`}
                             />
                           </button>
-                          {isMenuOpen && (
-                            <div className="absolute right-0 top-full z-50 mt-1.5 w-36 overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-solid)] py-1 shadow-xl backdrop-blur-md">
-                              <div className="max-h-52 overflow-y-auto">
-                                {tiers.map((opt, optIdx) => {
-                                  const isCurrent = optIdx === idx;
-                                  return (
-                                    <button
-                                      key={optIdx}
-                                      type="button"
-                                      onClick={() => {
-                                        if (!isCurrent) assignTrackToTier(id, optIdx);
-                                        setOpenMenuTrackId(null);
-                                      }}
-                                      className={`flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-[11px] transition hover:bg-[var(--bg-elevated)] ${
-                                        isCurrent
-                                          ? "font-semibold text-[var(--accent-honey)]"
-                                          : "text-[var(--text-primary)]"
-                                      }`}
-                                    >
-                                      <span className="flex min-w-0 items-center gap-1.5">
-                                        <span
-                                          className="h-2 w-2 shrink-0 rounded-full"
-                                          style={{ backgroundColor: opt.color }}
-                                        />
-                                        <span className="truncate">
-                                          移至 {opt.label || `T${optIdx + 1}`}
-                                        </span>
-                                      </span>
-                                      {isCurrent && <Check size={11} className="shrink-0" />}
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                              <div className="my-1 border-t border-[var(--border-subtle)]" />
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  assignTrackToTier(id, null);
-                                  setOpenMenuTrackId(null);
-                                }}
-                                className="flex w-full items-center px-3 py-1.5 text-left text-[11px] font-medium text-[var(--status-danger)] transition hover:bg-[var(--status-danger)]/10"
-                              >
-                                移出排行榜
-                              </button>
-                            </div>
-                          )}
                         </div>
                       </div>
                     );
@@ -503,7 +482,7 @@ export const MyTierBoardTab: React.FC<MyTierBoardTabProps> = ({
                   key={track.id}
                   draggable
                   onDragStart={(e) => {
-                    setOpenMenuTrackId(null);
+                    setOpenMenu(null);
                     setDragTrackId(track.id);
                     e.dataTransfer.effectAllowed = "move";
                     e.dataTransfer.setData("text/plain", track.id);
@@ -562,6 +541,63 @@ export const MyTierBoardTab: React.FC<MyTierBoardTabProps> = ({
           </div>
         )}
       </section>
+
+      {openMenu &&
+        createPortal(
+          <div
+            data-tier-card-menu
+            style={{
+              position: "fixed",
+              left: openMenu.left,
+              top: openMenu.top,
+              transform: openMenu.openUp ? "translateY(-100%)" : undefined,
+              zIndex: 9999,
+            }}
+            className="w-[152px] overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-solid)] py-1 shadow-2xl"
+          >
+            <div className="max-h-56 overflow-y-auto">
+              {tiers.map((opt, optIdx) => {
+                const isCurrent = optIdx === openMenu.tierIdx;
+                return (
+                  <button
+                    key={optIdx}
+                    type="button"
+                    onClick={() => {
+                      if (!isCurrent) assignTrackToTier(openMenu.trackId, optIdx);
+                      setOpenMenu(null);
+                    }}
+                    className={`flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-[11px] transition hover:bg-[var(--bg-elevated)] ${
+                      isCurrent
+                        ? "font-semibold text-[var(--accent-honey)]"
+                        : "text-[var(--text-primary)]"
+                    }`}
+                  >
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <span
+                        className="h-2 w-2 shrink-0 rounded-full"
+                        style={{ backgroundColor: opt.color }}
+                      />
+                      <span className="truncate">移至 {opt.label || `T${optIdx + 1}`}</span>
+                    </span>
+                    {isCurrent && <Check size={11} className="shrink-0" />}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="my-1 border-t border-[var(--border-subtle)]" />
+            <button
+              type="button"
+              onClick={() => {
+                assignTrackToTier(openMenu.trackId, null);
+                setOpenMenu(null);
+              }}
+              className="flex w-full items-center px-3 py-1.5 text-left text-[11px] font-medium text-[var(--status-danger)] transition hover:bg-[var(--status-danger)]/10"
+            >
+              移出排行榜
+            </button>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

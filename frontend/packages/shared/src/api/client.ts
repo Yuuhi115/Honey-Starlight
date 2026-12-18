@@ -34,6 +34,20 @@ export function normalizeBaseUrl(raw: string): string {
   return withProto.replace(/\/+$/, "");
 }
 
+function decodeJwtExp(token: string | null): number | null {
+  if (!token) return null;
+  const parts = token.split(".");
+  if (parts.length < 2) return null;
+  try {
+    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), "=");
+    const payload = JSON.parse(atob(padded)) as { exp?: unknown };
+    return typeof payload.exp === "number" ? payload.exp : null;
+  } catch {
+    return null;
+  }
+}
+
 export class ApiClient {
   private hooks: ApiClientHooks;
   private refreshPromise: Promise<RefreshResponse | null> | null = null;
@@ -82,11 +96,30 @@ export class ApiClient {
     return { health, latencyMs };
   }
 
+  async ensureFreshToken(minRemainingSec = 300): Promise<boolean> {
+    const { accessToken, refreshToken } = this.hooks.getTokens();
+    if (!refreshToken) return Boolean(accessToken);
+    const exp = decodeJwtExp(accessToken);
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (exp !== null && exp - nowSec > minRemainingSec) {
+      return true;
+    }
+    const refreshed = await this.tryRefresh();
+    return Boolean(refreshed);
+  }
+
   async request<T>(
     path: string,
-    init: RequestInit & { skipAuth?: boolean; _retried?: boolean } = {}
+    init: RequestInit & { skipAuth?: boolean; _retried?: boolean; _overrideToken?: string } = {}
   ): Promise<T> {
-    const { skipAuth = false, _retried = false, headers: customHeaders, body, ...rest } = init;
+    const {
+      skipAuth = false,
+      _retried = false,
+      _overrideToken,
+      headers: customHeaders,
+      body,
+      ...rest
+    } = init;
     const url = `${this.baseUrl}${path.startsWith("/") ? path : `/${path}`}`;
     const headers = new Headers(customHeaders);
 
@@ -94,9 +127,9 @@ export class ApiClient {
       headers.set("Content-Type", "application/json");
     }
     if (!skipAuth) {
-      const { accessToken } = this.hooks.getTokens();
-      if (accessToken) {
-        headers.set("Authorization", `Bearer ${accessToken}`);
+      const tokenToUse = _overrideToken ?? this.hooks.getTokens().accessToken;
+      if (tokenToUse) {
+        headers.set("Authorization", `Bearer ${tokenToUse}`);
       }
     }
 
@@ -115,7 +148,11 @@ export class ApiClient {
     if (res.status === 401 && !skipAuth && !_retried) {
       const refreshed = await this.tryRefresh();
       if (refreshed) {
-        return this.request<T>(path, { ...init, _retried: true });
+        return this.request<T>(path, {
+          ...init,
+          _retried: true,
+          _overrideToken: refreshed.access_token,
+        });
       }
       this.hooks.onAuthFailure();
     }
@@ -169,10 +206,11 @@ export class ApiClient {
     path: string,
     formData: FormData,
     onProgress?: (loaded: number, total: number, percent: number) => void,
-    _retried = false
+    _retried = false,
+    _overrideToken?: string
   ): Promise<T> {
     const url = `${this.baseUrl}${path.startsWith("/") ? path : `/${path}`}`;
-    const { accessToken } = this.hooks.getTokens();
+    const accessToken = _overrideToken ?? this.hooks.getTokens().accessToken;
 
     const result = await new Promise<{ status: number; bodyText: string; contentType: string }>(
       (resolve, reject) => {
@@ -209,7 +247,13 @@ export class ApiClient {
     if (result.status === 401 && !_retried) {
       const refreshed = await this.tryRefresh();
       if (refreshed) {
-        return this.uploadWithProgress<T>(path, formData, onProgress, true);
+        return this.uploadWithProgress<T>(
+          path,
+          formData,
+          onProgress,
+          true,
+          refreshed.access_token
+        );
       }
       this.hooks.onAuthFailure();
     }

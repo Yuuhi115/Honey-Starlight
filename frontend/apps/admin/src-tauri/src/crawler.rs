@@ -82,6 +82,7 @@ impl CrawlerProgressState {
 pub struct LocalCrawlResult {
     pub title: String,
     pub duration_sec: f64,
+    pub release_date: Option<String>,
     pub audio_path: String,
     pub cover_path: Option<String>,
     pub source_url: String,
@@ -106,9 +107,43 @@ pub struct LocalSliceItemResult {
 
 #[derive(Serialize)]
 pub struct SliceBatchResult {
+    pub stream_title: String,
+    pub release_date: Option<String>,
     pub items: Vec<LocalSliceItemResult>,
     pub cover_path: Option<String>,
     pub logs: Vec<String>,
+}
+
+pub fn normalize_yt_date(raw: Option<&str>) -> Option<String> {
+    let s = raw?.trim();
+    if s.len() == 8 && s.chars().all(|c| c.is_ascii_digit()) {
+        return Some(format!("{}-{}-{}", &s[0..4], &s[4..6], &s[6..8]));
+    }
+    if s.len() == 10 && &s[4..5] == "-" && &s[7..8] == "-" {
+        return Some(s.to_string());
+    }
+    None
+}
+
+pub fn parse_info_json_metadata(dir: &PathBuf, prefix: &str) -> (Option<String>, Option<f64>, Option<String>) {
+    let Some(info_path) = find_first_with_prefix(dir, prefix, &["json"]) else {
+        return (None, None, None);
+    };
+    let Ok(raw) = fs::read_to_string(info_path) else {
+        return (None, None, None);
+    };
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return (None, None, None);
+    };
+    let title = val
+        .get("title")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let duration = val.get("duration").and_then(|v| v.as_f64());
+    let release_date = normalize_yt_date(val.get("release_date").and_then(|v| v.as_str()))
+        .or_else(|| normalize_yt_date(val.get("upload_date").and_then(|v| v.as_str())));
+    (title, duration, release_date)
 }
 
 pub fn work_dir(app: &AppHandle, prefix: &str) -> Result<PathBuf, String> {
