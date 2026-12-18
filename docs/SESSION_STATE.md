@@ -14,10 +14,11 @@
     - UI 层：`LocalLibraryContext.tsx`、`LocalStudioPage.tsx`（`LocalLibraryTab` / `LocalLyricsStudioTab` / `LocalLyricsSearchModal` / `LocalSlicerTab`）、升级 `PlayerContext.tsx` / `SyncedLyricsPanel.tsx` / `FullscreenPlayer.tsx` / `TrackRow.tsx` / `PlaylistsPage.tsx` / `SettingsPage.tsx`（三目录展示与自定义）
   - 管理员端桌面 App（`v0.4.0`）：`frontend/apps/admin/`
     - Rust 层新增 `src-tauri/src/tools_manager.rs`，与用户端共享 `%LOCALAPPDATA%\Honey & Starlight\tools\` 目录并自动适配 `node`/`deno` JS 运行时；`CrawlerPage.tsx` 接入一键安装缺失依赖与 GitHub 加速镜像前缀。
-- 本机正式打包产物（`release/`，已 `.gitignore`）：
-  - `release\Honey & Starlight_v0.4.1.exe`（9.85 MB，含 M4.1 本机单曲链接获取，已同步至 `Honey & Starlight.exe`）
-  - `release\Honey & Starlight_v0.4.1_Setup.exe`（2.22 MB 中文 NSIS 安装包）
-  - `release\Honey & Starlight Studio_v0.4.0.exe`（9.11 MB，M4.1 管理员端无改动）
+- 本机正式打包产物（`release/`，已 `.gitignore`；**强制归档规范**：所有桌面端正式 `.exe` 与安装包均按版本号放入 `release\vX.Y.Z\` 子目录，无对应版本文件夹则自动新建，根目录不再散放无版本号重复文件）：
+  - `release\v0.4.1\Honey & Starlight_v0.4.1.exe`（9.85 MB，含 M4.1 本机单曲链接获取）
+  - `release\v0.4.1\Honey & Starlight_v0.4.1_Setup.exe`（2.22 MB 中文 NSIS 安装包）
+  - `release\v0.4.0\Honey & Starlight Studio_v0.4.0.exe`（9.11 MB，M4.1 管理员端无改动）
+  - 历史归档：`release\v0.1.0\`、`v0.2.0\`、`v0.2.1\`、`v0.3.0\`、`v0.3.1\`、`v0.3.2\`、`v0.4.0\`
 - 云端部署增量包目录（`deploy_tar_gz/`，已 `.gitignore`）：
   - `deploy_tar_gz\hachi-m1-deploy.tar.gz` ~ `hachi-m3.2-deploy.tar.gz`、`hachi-m4-deploy.tar.gz`（63.7 KB，零迁移）
 - 后端与部署（Codex 负责）：
