@@ -5,7 +5,8 @@
 - **当前状态**：`M3.1 前后端本地全量验收通过（pytest 117 passed, 0 failed；前端全工作区 typecheck/build 全绿；双端 v0.3.1 产物与 deploy_tar_gz/hachi-m3.1-deploy.tar.gz 就绪）`
 
 ## 1. 关键入口索引（防幻觉精准定位，勿盲扫全仓）
-- 设计文档：[PRD.md](file:///e:/hachi%20player/docs/PRD.md)、[UI_SPEC.md](file:///e:/hachi%20player/docs/UI_SPEC.md)、[API_CONTRACT.md](file:///e:/hachi%20player/docs/API_CONTRACT.md)（已完整锁定 M1/M2/M3 全部契约）
+- 设计文档：[PRD.md](file:///e:/hachi%20player/docs/PRD.md)、[UI_SPEC.md](file:///e:/hachi%20player/docs/UI_SPEC.md)、[API_CONTRACT.md](file:///e:/hachi%20player/docs/API_CONTRACT.md)（已完整锁定 M1/M2/M3/M3.1/M4 全部契约）
+- 问题排查档案：[TROUBLESHOOTING.md](file:///e:/hachi%20player/docs/TROUBLESHOOTING.md)（持续归档 M1→M3.1 及后续全部报错、根因与防复发规范）
 - 前端 Monorepo（Gemini 负责）：
   - 共享层：`frontend/packages/shared/`（M3 新增评论/举报/梯度/排行全套类型、`ApiClient.uploadWithProgress` 实时上传进度通道、三档动效 CSS）
   - 用户端桌面 App（`v0.3.0`）：`frontend/apps/player/`（新增 `CommentsSection.tsx`、`MyTierBoardTab.tsx`、`CommunityRankingsTab.tsx`、`TierRankingsPage.tsx`，接入全屏沉浸页/专辑页纯文字评论与三档氛围光晕）
