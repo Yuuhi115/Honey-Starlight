@@ -101,6 +101,12 @@ pub struct LocalSliceBatchResult {
     pub logs: Vec<String>,
 }
 
+#[derive(Debug, Serialize)]
+pub struct LocalSingleCrawlResult {
+    pub track: LocalTrackRecord,
+    pub logs: Vec<String>,
+}
+
 fn read_lossy_lines<R: std::io::Read>(reader: R) -> Vec<String> {
     let mut buf_reader = BufReader::new(reader);
     let mut raw = Vec::new();
@@ -418,6 +424,209 @@ pub fn slice_stream_to_local_library(
         created_playlist_id,
         logs,
     })
+}
+
+pub fn crawl_single_to_local_library(
+    app: &AppHandle,
+    progress: &LocalSliceProgressState,
+    url: String,
+    proxy_url: Option<String>,
+    cookies_path: Option<String>,
+    quality_mode: String,
+    title_override: Option<String>,
+    artist_override: Option<String>,
+    original_artist_override: Option<String>,
+    album_override: Option<String>,
+) -> Result<LocalSingleCrawlResult, String> {
+    let storage = ensure_and_allow_storage_dirs(app)?;
+    let root = library_root(app)?;
+    let tools_dir = PathBuf::from(&storage.tools_dir);
+    let tools = detect_tools(&tools_dir, None, None);
+    if !tools.yt_dlp_ok || !tools.ffmpeg_ok {
+        return Err("请先在上方点击「一键自动安装缺失依赖」，确保 yt-dlp 与 ffmpeg 就绪".into());
+    }
+
+    progress.reset("download", "正在下载单曲音轨与封面...");
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let job = app
+        .path()
+        .app_cache_dir()
+        .map_err(|e| format!("无法获取临时目录: {e}"))?
+        .join("local_single_jobs")
+        .join(format!("job_{ts}"));
+    fs::create_dir_all(&job).map_err(|e| format!("创建单曲采集工作目录失败: {e}"))?;
+
+    let mut logs = Vec::new();
+    let out_tpl = job.join("single.%(ext)s");
+    let mut cmd = new_hidden_cmd(&tools.yt_dlp_path);
+    cmd.args([
+        "-f",
+        "bestaudio/best",
+        "--newline",
+        "--progress",
+        "--ffmpeg-location",
+        &tools.ffmpeg_path,
+        "--write-info-json",
+        "--write-thumbnail",
+        "--convert-thumbnails",
+        "jpg",
+        "-o",
+        &out_tpl.to_string_lossy(),
+    ]);
+    if let Some(js_arg) = build_js_runtime_arg(&tools) {
+        cmd.args(["--js-runtimes", &js_arg]);
+    }
+    if let Some(ref p) = proxy_url {
+        if !p.trim().is_empty() {
+            cmd.args(["--proxy", p.trim()]);
+        }
+    }
+    if let Some(ref c) = cookies_path {
+        if !c.trim().is_empty() {
+            cmd.args(["--cookies", c.trim()]);
+        }
+    }
+    cmd.arg(&url);
+
+    if let Err(err) = run_yt_dlp_lossy(cmd, progress) {
+        let _ = fs::remove_dir_all(&job);
+        progress.finish(false, &err);
+        return Err(err);
+    }
+
+    let raw_audio = find_first_with_prefix(
+        &job,
+        "single",
+        &["webm", "m4a", "opus", "mp3", "mp4", "mkv", "ogg", "wav"],
+    )
+    .ok_or_else(|| "未找到下载的单曲音频文件".to_string())?;
+    let raw_ext = raw_audio
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("m4a")
+        .to_ascii_lowercase();
+
+    let info_json = fs::read_to_string(job.join("single.info.json"))
+        .ok()
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok());
+    let video_title = info_json
+        .as_ref()
+        .and_then(|v| v.get("title").and_then(|t| t.as_str()).map(String::from))
+        .unwrap_or_else(|| "未命名单曲".into());
+    let video_artist = info_json
+        .as_ref()
+        .and_then(|v| {
+            v.get("artist")
+                .or_else(|| v.get("uploader"))
+                .or_else(|| v.get("channel"))
+                .and_then(|t| t.as_str())
+                .map(String::from)
+        })
+        .unwrap_or_else(|| "HACHI".into());
+
+    let local_id = generate_local_id("sgl");
+    let keep_original = quality_mode.eq_ignore_ascii_case("original");
+    let out_ext = if keep_original {
+        match raw_ext.as_str() {
+            "m4a" | "mp4" => "m4a",
+            "opus" | "webm" => "opus",
+            "ogg" => "ogg",
+            "mp3" => "mp3",
+            _ => "m4a",
+        }
+    } else {
+        "m4a"
+    };
+    let out_audio = root.join("audio").join(format!("{local_id}.{out_ext}"));
+
+    let mode_label = if keep_original {
+        "保留原音质无损封装"
+    } else {
+        "标准 192k M4A + 响度均衡"
+    };
+    logs.push(format!("音轨与封面下载完成，正在按「{mode_label}」写入本机曲库..."));
+    progress.update("transcode", 50, &format!("正在处理音频（{mode_label}）..."));
+
+    let mut ff = new_hidden_cmd(&tools.ffmpeg_path);
+    ff.args(["-y", "-i", &raw_audio.to_string_lossy(), "-vn"]);
+    if keep_original {
+        if out_ext == "m4a" {
+            ff.args(["-c:a", "copy", "-movflags", "+faststart"]);
+        } else {
+            ff.args(["-c:a", "copy"]);
+        }
+    } else {
+        ff.args([
+            "-af",
+            "loudnorm=I=-14:TP=-1.5:LRA=11",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
+            "-movflags",
+            "+faststart",
+        ]);
+    }
+    ff.arg(&out_audio);
+
+    let ff_out = ff
+        .output()
+        .map_err(|e| format!("启动 ffmpeg 处理单曲失败: {e}"))?;
+    if !ff_out.status.success() {
+        let _ = fs::remove_file(&out_audio);
+        let _ = fs::remove_dir_all(&job);
+        let err = format!(
+            "ffmpeg 处理音频失败: {}",
+            String::from_utf8_lossy(&ff_out.stderr).lines().last().unwrap_or("未知错误")
+        );
+        progress.finish(false, &err);
+        return Err(err);
+    }
+
+    let raw_cover = find_first_with_prefix(&job, "single", &["jpg", "jpeg", "png", "webp"]);
+    let cover_dest_opt = raw_cover.as_ref().and_then(|src_cover| {
+        let dest = root.join("covers").join(format!("{local_id}.jpg"));
+        fs::copy(src_cover, &dest)
+            .ok()
+            .map(|_| dest.to_string_lossy().to_string())
+    });
+
+    let final_title = title_override
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(video_title);
+    let final_artist = artist_override
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(video_artist);
+
+    let rec = register_copied_audio(
+        &root,
+        &tools_dir,
+        local_id,
+        out_audio,
+        &format!("{final_title}.{out_ext}"),
+        Some(final_title.clone()),
+        Some(final_artist),
+        original_artist_override,
+        album_override,
+        cover_dest_opt,
+        Some(url),
+    )?;
+
+    let mut existing = load_tracks_from(&root);
+    existing.insert(0, rec.clone());
+    save_tracks_to(&root, &existing)?;
+
+    let _ = fs::remove_dir_all(&job);
+    let done_msg = format!("单曲「{}」已成功入库本机曲库", rec.title);
+    logs.push(done_msg.clone());
+    progress.finish(true, &done_msg);
+
+    Ok(LocalSingleCrawlResult { track: rec, logs })
 }
 
 pub fn local_http_get_blocking(

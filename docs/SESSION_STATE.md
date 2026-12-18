@@ -1,8 +1,8 @@
 # 项目断点状态（SESSION_STATE）
 
-- **最后更新**：2026-12-19 02:52
-- **当前阶段**：`M4（v0.4.0）全量交付与双端打包完成`（用户端本地曲库完整拷贝导入 + 本机三栏歌词工作室 + 云端只读歌词代理 + 方案 A 混合歌单/纯本机歌单 + 三目录展示与自定义 + 双端共享零 Python 一键工具安装器 + 本地原音质/192k M4A 歌回切片）
-- **当前状态**：`M4 前后端本地全量验收通过（pytest 130 passed, 0 failed；前端全工作区 typecheck/build 全绿；双端 v0.4.0 桌面产物与 deploy_tar_gz/hachi-m4-deploy.tar.gz 就绪）`
+- **最后更新**：2026-12-19 03:11
+- **当前阶段**：`M4.1（v0.4.1）全量交付与打包完成（待多设备/多人系统性测试）`（补齐用户端「单曲链接获取」纯本机采集能力，零后端改动；延续 M4 全部能力）
+- **当前状态**：`M4.1 前端与 Player Rust 验收通过（全工作区 typecheck/build 全绿，Honey & Starlight_v0.4.1.exe 与 Setup 就绪；后端沿用 M4 130 passed 零改动）；用户暂缓系统性测试，待后续在其他设备与多人测试中统一验证`
 
 ## 1. 关键入口索引（防幻觉精准定位，勿盲扫全仓）
 - 设计文档：[PRD.md](file:///e:/hachi%20player/docs/PRD.md)、[UI_SPEC.md](file:///e:/hachi%20player/docs/UI_SPEC.md)、[API_CONTRACT.md](file:///e:/hachi%20player/docs/API_CONTRACT.md)（已完整锁定 M1~M4 全部契约与 vNext 方向）
@@ -15,9 +15,9 @@
   - 管理员端桌面 App（`v0.4.0`）：`frontend/apps/admin/`
     - Rust 层新增 `src-tauri/src/tools_manager.rs`，与用户端共享 `%LOCALAPPDATA%\Honey & Starlight\tools\` 目录并自动适配 `node`/`deno` JS 运行时；`CrawlerPage.tsx` 接入一键安装缺失依赖与 GitHub 加速镜像前缀。
 - 本机正式打包产物（`release/`，已 `.gitignore`）：
-  - `release\Honey & Starlight_v0.4.0.exe`（9.83 MB）
-  - `release\Honey & Starlight_v0.4.0_Setup.exe`（2.22 MB 中文 NSIS 安装包）
-  - `release\Honey & Starlight Studio_v0.4.0.exe`（9.11 MB）
+  - `release\Honey & Starlight_v0.4.1.exe`（9.85 MB，含 M4.1 本机单曲链接获取，已同步至 `Honey & Starlight.exe`）
+  - `release\Honey & Starlight_v0.4.1_Setup.exe`（2.22 MB 中文 NSIS 安装包）
+  - `release\Honey & Starlight Studio_v0.4.0.exe`（9.11 MB，M4.1 管理员端无改动）
 - 云端部署增量包目录（`deploy_tar_gz/`，已 `.gitignore`）：
   - `deploy_tar_gz\hachi-m1-deploy.tar.gz` ~ `hachi-m3.2-deploy.tar.gz`、`hachi-m4-deploy.tar.gz`（63.7 KB，零迁移）
 - 后端与部署（Codex 负责）：
@@ -39,13 +39,17 @@
   - 双端 Rust `cargo check` 与 `--release` 编译零警告零错误；
   - 产出 `Honey & Starlight_v0.4.0.exe`、`Honey & Starlight_v0.4.0_Setup.exe`、`Honey & Starlight Studio_v0.4.0.exe` 及 `deploy_tar_gz\hachi-m4-deploy.tar.gz`。
 
+- [x] **M4.1（`v0.4.1`）用户端本机单曲链接获取补齐（Gemini，零后端改动）**：
+  - 同步更新 `PRD.md` / `UI_SPEC.md` / `API_CONTRACT.md`；
+  - `local_slicer.rs` 新增 `local_crawl_single_track` 命令（复用零 Python 一键工具、代理/`cookies.txt`、`BUG-006` 容错日志及「标准 192k M4A / 保留原音质」开关，自动读取视频标题/频道并支持手动覆写元信息，直接落盘本机曲库）；
+  - `LocalSlicerTab.tsx` / `LocalStudioPage.tsx` 升级为「在线采集与切片」含「单曲链接获取」与「歌回批量切片」双模式切换；打包 `Honey & Starlight_v0.4.1.exe` 与 `Setup.exe` 全绿。
+
 ## 3. 中断点 / 未完成项（In Progress / Blocker）
-- [ ] 待用户升级阿里云 `deploy_tar_gz/hachi-m4-deploy.tar.gz`（零迁移，仅重建 `api` 容器）并用 `v0.4.0` 双端实机验收 M4 功能。
-- [ ] **vNext 已锁定方向（待 M4 验收后规划）**：
+- [ ] **M4 / M4.1 系统性测试暂缓（用户明确状态）**：用户暂不对 `v0.4.0` / `v0.4.1` 做系统性实机测试，后续计划在其他设备并邀请其他测试者统一进行系统性验证（云端仅需部署 `deploy_tar_gz/hachi-m4-deploy.tar.gz`，M4.1 无后端变更）。
+- [ ] **vNext 已锁定方向（待 M4/M4.1 系统性验收后规划）**：
   1. 梯度表 2000×1200 分享长图导出（Canvas 2D）；
   2. Windows 透明置顶点击穿透桌面悬浮歌词；
   3. 歌回歌词方案（`Skill + BYOK AI` 生成含笑场与插话的日语原文/中文译文/罗马音三轨按序纯文本 → 歌词工作室敲空格打点 `Tap-to-Sync` + 区间重锚定）。
 
 ## 4. 下一步唯一优先动作（Next Action）
-1. 用户升级阿里云 `hachi-m4-deploy.tar.gz` 并用 `v0.4.0` 验证本地曲库导入、本机歌词工作室、混合歌单、三目录自定义与一键工具安装器；
-2. 验收无误后进入 **vNext** 需求细化与开发。
+1. 等待用户在其他设备与多位测试者完成 M4 / M4.1（`v0.4.1` 用户端 + `v0.4.0` 管理员端 + `hachi-m4-deploy.tar.gz` 后端）的系统性测试后，根据测试反馈统一修复或启动 **vNext**。

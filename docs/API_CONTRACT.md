@@ -419,4 +419,4 @@
   2. `ffmpeg.exe` + `ffprobe.exe`（官方静态构建 essentials 压缩包解压提取）；
   3. **JS 运行时防踩坑（避开 M1 YouTube EJS 失败问题）**：先检测系统 PATH 或工具目录是否已有 `node.exe` / `deno.exe`；若两者皆无，自动下载独立单文件 `deno.exe` 并在执行 `yt-dlp` 时显式注入 `--js-runtimes deno:<path>`（或 `node:<path>`）。
 - 下载能力：在 Rust 后台异步线程执行，支持**代理地址**（默认留空跟随系统/直连）、**可选 GitHub 下载加速镜像前缀**、实时汇报下载阶段与百分比进度，并保留手动覆盖路径作为离线兜底。
-- 用户端本地歌回切片额外提供音质切换参数 `quality_mode: "m4a_192k" | "original"`（标准 192k M4A / 保留原音质）与 `auto_create_playlist: bool`。
+- 用户端本地在线采集包含 `local_crawl_single_track`（M4.1 单曲链接获取）与 `local_slice_stream`（歌回批量切片）两个纯本机 Rust 命令，均提供音质切换参数 `quality_mode: "m4a_192k" | "original"`（标准 192k M4A / 保留原音质），切片模式另支持 `auto_create_playlist: bool`；全程仅落盘本机曲库，**零后端接口变更**。

@@ -11,6 +11,7 @@ import {
   CheckCircle2,
   Download,
   FolderOpen,
+  Music2,
   Plus,
   RefreshCw,
   Scissors,
@@ -25,6 +26,7 @@ import {
   getToolInstallProgress,
   installManagedTools,
   openDirectoryInExplorer,
+  runLocalCrawlSingle,
   runLocalSliceStream,
 } from "../lib/localDesktop";
 import { useLocalLibrary } from "../state/LocalLibraryContext";
@@ -87,6 +89,13 @@ export const LocalSlicerTab: React.FC = () => {
   const [installingTools, setInstallingTools] = useState(false);
   const [installProgress, setInstallProgress] = useState<ToolInstallProgress | null>(null);
 
+  const [mode, setMode] = useState<"single" | "slice">("single");
+  const [singleUrl, setSingleUrl] = useState("");
+  const [singleTitle, setSingleTitle] = useState("");
+  const [singleArtist, setSingleArtist] = useState("");
+  const [singleOriginalArtist, setSingleOriginalArtist] = useState("");
+  const [singleAlbum, setSingleAlbum] = useState("");
+
   const [streamUrl, setStreamUrl] = useState("");
   const [autoPlaylist, setAutoPlaylist] = useState(true);
   const [playlistName, setPlaylistName] = useState("");
@@ -147,6 +156,57 @@ export const LocalSlicerTab: React.FC = () => {
       const finalSnap = await getToolInstallProgress().catch(() => null);
       if (finalSnap) setInstallProgress(finalSnap);
       setInstallingTools(false);
+    }
+  };
+
+  const handleRunSingle = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!desktopReady || slicing) return;
+    if (!singleUrl.trim()) {
+      notify("请先输入单曲视频链接", "error");
+      return;
+    }
+    setSlicing(true);
+    setSlicePct(0);
+    setSliceDetail("正在启动本机单曲下载与封面提取...");
+    setLogs([]);
+
+    const timer = window.setInterval(() => {
+      void getLocalSliceProgress()
+        .then((snap) => {
+          if (!snap) return;
+          setSlicePct(snap.percent);
+          setSliceDetail(snap.detail);
+          setLogs(snap.logs);
+        })
+        .catch(() => undefined);
+    }, 250);
+
+    try {
+      const res = await runLocalCrawlSingle({
+        url: singleUrl.trim(),
+        proxyUrl: prefs.proxyUrl.trim() || undefined,
+        cookiesPath: prefs.cookiesPath.trim() || undefined,
+        qualityMode: prefs.qualityMode,
+        titleOverride: singleTitle.trim() || undefined,
+        artistOverride: singleArtist.trim() || undefined,
+        originalArtistOverride: singleOriginalArtist.trim() || undefined,
+        albumOverride: singleAlbum.trim() || undefined,
+      });
+      setLogs(res.logs);
+      setSlicePct(100);
+      setSliceDetail(`单曲「${res.track.title}」已入本机曲库`);
+      setSingleUrl("");
+      setSingleTitle("");
+      setSingleOriginalArtist("");
+      setSingleAlbum("");
+      await refreshLocalLibrary();
+      notify(`已将「${res.track.title}」保存到本机曲库（可去本地歌词工作室配词）`, "success");
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "单曲获取失败", "error");
+    } finally {
+      window.clearInterval(timer);
+      setSlicing(false);
     }
   };
 
@@ -349,9 +409,30 @@ export const LocalSlicerTab: React.FC = () => {
 
       <section className="hs-glass space-y-3 rounded-2xl p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="flex items-center gap-1.5 text-sm font-semibold text-[var(--text-primary)]">
-            <Scissors size={15} className="text-[var(--accent-honey)]" /> 本地歌回批量切片（直接入本机曲库，不上传云端）
-          </h2>
+          <div className="flex items-center gap-1.5 rounded-xl bg-[var(--bg-elevated)] p-1 text-xs">
+            <button
+              type="button"
+              onClick={() => setMode("single")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
+                mode === "single"
+                  ? "bg-[var(--accent-honey)] font-semibold text-[#0b1020]"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              <Music2 size={13} /> 单曲链接获取
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode("slice")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
+                mode === "slice"
+                  ? "bg-[var(--accent-honey)] font-semibold text-[#0b1020]"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              <Scissors size={13} /> 歌回批量切片
+            </button>
+          </div>
           <div className="flex items-center gap-1.5 rounded-xl bg-[var(--bg-elevated)] p-1 text-[11px]">
             <button
               type="button"
@@ -373,134 +454,186 @@ export const LocalSlicerTab: React.FC = () => {
                   : "text-[var(--text-secondary)]"
               }`}
             >
-              保留原音质（无损直切）
+              保留原音质（无损封装）
             </button>
           </div>
         </div>
 
-        <input
-          value={streamUrl}
-          onChange={(e) => setStreamUrl(e.target.value)}
-          placeholder="粘贴 YouTube / B站 歌回视频链接..."
-          className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 outline-none"
-        />
-
-        <div className="flex flex-wrap items-center gap-3">
-          <label className="flex cursor-pointer items-center gap-2">
+        {mode === "single" ? (
+          <form onSubmit={handleRunSingle} className="space-y-3">
+            <p className="text-[11px] text-[var(--text-secondary)]">
+              输入 YouTube / B站单曲视频链接，直接在本机下载音轨与封面并写入本机曲库（绝不上传云端）。下方元信息均可留空，自动提取视频标题与频道名。
+            </p>
             <input
-              type="checkbox"
-              checked={autoPlaylist}
-              onChange={(e) => setAutoPlaylist(e.target.checked)}
-              className="accent-[var(--accent-honey)]"
+              required
+              value={singleUrl}
+              onChange={(e) => setSingleUrl(e.target.value)}
+              placeholder="粘贴 YouTube / B站 单曲视频链接..."
+              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 outline-none"
             />
-            <span>切片后自动打包为纯本机歌单</span>
-          </label>
-          {autoPlaylist && (
-            <input
-              value={playlistName}
-              onChange={(e) => setPlaylistName(e.target.value)}
-              placeholder="留空则默认使用歌回视频标题"
-              className="w-64 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1 outline-none"
-            />
-          )}
-        </div>
-
-        <div>
-          <p className="mb-1 text-[11px] text-[var(--text-secondary)]">
-            起止时间戳清单（推荐 `mm:ss-mm:ss 曲名 / 原唱` 或 `hh:mm:ss-hh:mm:ss 曲名 / 原唱`，下方预览区可逐行微调）
-          </p>
-          <textarea
-            rows={4}
-            value={timestampsRaw}
-            onChange={(e) => {
-              setTimestampsRaw(e.target.value);
-              setRows(buildRows(e.target.value));
-            }}
-            className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 font-mono text-[11px] outline-none"
-          />
-        </div>
-
-        <div className="space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-black/20 p-3">
-          <div className="flex items-center justify-between">
-            <span className="font-medium text-[var(--text-primary)]">
-              解析预览与逐行编辑（共 {rows.length} 段）
-            </span>
-            <button
-              type="button"
-              onClick={() =>
-                setRows((prev) => [
-                  ...prev,
-                  {
-                    id: `m-${Date.now()}`,
-                    startText: formatTimestampSec(0),
-                    endText: "",
-                    title: "",
-                    originalArtist: "",
-                  },
-                ])
-              }
-              className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] px-2 py-0.5 text-[11px] hover:border-[var(--accent-honey)]"
-            >
-              <Plus size={11} /> 新增一行
-            </button>
-          </div>
-          {rows.map((row) => (
-            <div key={row.id} className="grid grid-cols-12 items-center gap-1.5">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <input
-                value={row.startText}
-                onChange={(e) =>
-                  setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, startText: e.target.value } : r)))
-                }
-                placeholder="开始"
-                className="col-span-2 rounded bg-[var(--bg-elevated)] px-2 py-1 font-mono text-[11px] outline-none"
+                value={singleTitle}
+                onChange={(e) => setSingleTitle(e.target.value)}
+                placeholder="自定义曲名（可选，留空自动提取视频标题）"
+                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 outline-none"
               />
               <input
-                value={row.endText}
-                onChange={(e) =>
-                  setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, endText: e.target.value } : r)))
-                }
-                placeholder="结束(可选)"
-                className="col-span-2 rounded bg-[var(--bg-elevated)] px-2 py-1 font-mono text-[11px] outline-none"
+                value={singleArtist}
+                onChange={(e) => setSingleArtist(e.target.value)}
+                placeholder="歌手（可选，留空自动提取或填 HACHI）"
+                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 outline-none"
               />
               <input
-                value={row.title}
-                onChange={(e) =>
-                  setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, title: e.target.value } : r)))
-                }
-                placeholder="曲名"
-                className="col-span-4 rounded bg-[var(--bg-elevated)] px-2 py-1 text-[11px] outline-none"
+                value={singleOriginalArtist}
+                onChange={(e) => setSingleOriginalArtist(e.target.value)}
+                placeholder="原唱艺人（可选，便于稍后搜歌词）"
+                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 outline-none"
               />
               <input
-                value={row.originalArtist}
-                onChange={(e) =>
-                  setRows((prev) =>
-                    prev.map((r) => (r.id === row.id ? { ...r, originalArtist: e.target.value } : r))
-                  )
-                }
-                placeholder="原唱(可选)"
-                className="col-span-3 rounded bg-[var(--bg-elevated)] px-2 py-1 text-[11px] outline-none"
+                value={singleAlbum}
+                onChange={(e) => setSingleAlbum(e.target.value)}
+                placeholder="专辑 / 分组名称（可选）"
+                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 outline-none"
               />
+            </div>
+            <div className="flex justify-end">
               <button
-                type="button"
-                onClick={() => setRows((prev) => prev.filter((r) => r.id !== row.id))}
-                className="col-span-1 flex justify-end text-[var(--text-secondary)] hover:text-[var(--status-danger)]"
+                type="submit"
+                disabled={!desktopReady || slicing}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent-honey)] px-5 py-2 font-semibold text-[#0b1020] disabled:opacity-45"
               >
-                <Trash2 size={12} />
+                <Download size={14} /> {slicing ? "本机采集中..." : "下载单曲并入本机曲库"}
               </button>
             </div>
-          ))}
-        </div>
+          </form>
+        ) : (
+          <>
+            <input
+              value={streamUrl}
+              onChange={(e) => setStreamUrl(e.target.value)}
+              placeholder="粘贴 YouTube / B站 歌回视频链接..."
+              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 outline-none"
+            />
 
-        <div className="flex justify-end">
-          <button
-            type="button"
-            disabled={!desktopReady || slicing}
-            onClick={() => void handleRunSlice()}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent-honey)] px-5 py-2 font-semibold text-[#0b1020] disabled:opacity-45"
-          >
-            <Scissors size={14} /> {slicing ? "本机切片中..." : "开始本地切片并入库"}
-          </button>
-        </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="flex cursor-pointer items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={autoPlaylist}
+                  onChange={(e) => setAutoPlaylist(e.target.checked)}
+                  className="accent-[var(--accent-honey)]"
+                />
+                <span>切片后自动打包为纯本机歌单</span>
+              </label>
+              {autoPlaylist && (
+                <input
+                  value={playlistName}
+                  onChange={(e) => setPlaylistName(e.target.value)}
+                  placeholder="留空则默认使用歌回视频标题"
+                  className="w-64 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1 outline-none"
+                />
+              )}
+            </div>
+
+            <div>
+              <p className="mb-1 text-[11px] text-[var(--text-secondary)]">
+                起止时间戳清单（推荐 `mm:ss-mm:ss 曲名 / 原唱` 或 `hh:mm:ss-hh:mm:ss 曲名 / 原唱`，下方预览区可逐行微调）
+              </p>
+              <textarea
+                rows={4}
+                value={timestampsRaw}
+                onChange={(e) => {
+                  setTimestampsRaw(e.target.value);
+                  setRows(buildRows(e.target.value));
+                }}
+                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 font-mono text-[11px] outline-none"
+              />
+            </div>
+
+            <div className="space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-black/20 p-3">
+              <div className="flex items-center justify-between">
+                <span className="font-medium text-[var(--text-primary)]">
+                  解析预览与逐行编辑（共 {rows.length} 段）
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setRows((prev) => [
+                      ...prev,
+                      {
+                        id: `m-${Date.now()}`,
+                        startText: formatTimestampSec(0),
+                        endText: "",
+                        title: "",
+                        originalArtist: "",
+                      },
+                    ])
+                  }
+                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] px-2 py-0.5 text-[11px] hover:border-[var(--accent-honey)]"
+                >
+                  <Plus size={11} /> 新增一行
+                </button>
+              </div>
+              {rows.map((row) => (
+                <div key={row.id} className="grid grid-cols-12 items-center gap-1.5">
+                  <input
+                    value={row.startText}
+                    onChange={(e) =>
+                      setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, startText: e.target.value } : r)))
+                    }
+                    placeholder="开始"
+                    className="col-span-2 rounded bg-[var(--bg-elevated)] px-2 py-1 font-mono text-[11px] outline-none"
+                  />
+                  <input
+                    value={row.endText}
+                    onChange={(e) =>
+                      setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, endText: e.target.value } : r)))
+                    }
+                    placeholder="结束(可选)"
+                    className="col-span-2 rounded bg-[var(--bg-elevated)] px-2 py-1 font-mono text-[11px] outline-none"
+                  />
+                  <input
+                    value={row.title}
+                    onChange={(e) =>
+                      setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, title: e.target.value } : r)))
+                    }
+                    placeholder="曲名"
+                    className="col-span-4 rounded bg-[var(--bg-elevated)] px-2 py-1 text-[11px] outline-none"
+                  />
+                  <input
+                    value={row.originalArtist}
+                    onChange={(e) =>
+                      setRows((prev) =>
+                        prev.map((r) => (r.id === row.id ? { ...r, originalArtist: e.target.value } : r))
+                      )
+                    }
+                    placeholder="原唱(可选)"
+                    className="col-span-3 rounded bg-[var(--bg-elevated)] px-2 py-1 text-[11px] outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setRows((prev) => prev.filter((r) => r.id !== row.id))}
+                    className="col-span-1 flex justify-end text-[var(--text-secondary)] hover:text-[var(--status-danger)]"
+                  >
+                    <Trash2 size={12} />
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            <div className="flex justify-end">
+              <button
+                type="button"
+                disabled={!desktopReady || slicing}
+                onClick={() => void handleRunSlice()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent-honey)] px-5 py-2 font-semibold text-[#0b1020] disabled:opacity-45"
+              >
+                <Scissors size={14} /> {slicing ? "本机切片中..." : "开始本地切片并入库"}
+              </button>
+            </div>
+          </>
+        )}
 
         {(slicing || logs.length > 0) && (
           <div className="space-y-2 rounded-xl bg-black/30 p-3">

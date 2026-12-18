@@ -10,8 +10,9 @@ use local_library::{
     LocalLyricLine, LocalLyricsRecord, LocalTrackPatch, LocalTrackRecord,
 };
 use local_slicer::{
-    local_http_get_blocking, slice_stream_to_local_library, LocalSliceBatchResult,
-    LocalSliceProgressSnapshot, LocalSliceProgressState, LocalSliceSegmentInput,
+    crawl_single_to_local_library, local_http_get_blocking, slice_stream_to_local_library,
+    LocalSingleCrawlResult, LocalSliceBatchResult, LocalSliceProgressSnapshot,
+    LocalSliceProgressState, LocalSliceSegmentInput,
 };
 use std::fs;
 use std::path::PathBuf;
@@ -281,6 +282,38 @@ fn get_local_slice_progress(
 }
 
 #[tauri::command]
+async fn local_crawl_single_track(
+    app: AppHandle,
+    state: State<'_, LocalSliceProgressState>,
+    url: String,
+    proxy_url: Option<String>,
+    cookies_path: Option<String>,
+    quality_mode: String,
+    title_override: Option<String>,
+    artist_override: Option<String>,
+    original_artist_override: Option<String>,
+    album_override: Option<String>,
+) -> Result<LocalSingleCrawlResult, String> {
+    let progress = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crawl_single_to_local_library(
+            &app,
+            &progress,
+            url,
+            proxy_url,
+            cookies_path,
+            quality_mode,
+            title_override,
+            artist_override,
+            original_artist_override,
+            album_override,
+        )
+    })
+    .await
+    .map_err(|e| format!("本机单曲采集线程异常: {e}"))?
+}
+
+#[tauri::command]
 async fn local_slice_stream(
     app: AppHandle,
     state: State<'_, LocalSliceProgressState>,
@@ -449,6 +482,7 @@ pub fn run() {
             get_tool_install_progress,
             install_managed_tools,
             get_local_slice_progress,
+            local_crawl_single_track,
             local_slice_stream,
             local_http_get,
             set_close_to_tray,

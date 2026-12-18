@@ -19,7 +19,7 @@ export const LocalStudioPage: React.FC<LocalStudioPageProps> = ({ onAddToPlaylis
         <div>
           <h1 className="text-xl font-semibold text-[var(--text-primary)]">本地曲库与工作室</h1>
           <p className="text-xs text-[var(--text-secondary)]">
-            导入本地音频、给本机曲目配双语/罗马音歌词、本机零 Python 歌回切片 —— 全部仅存本机，零云端负担
+            导入本地音频、给本机曲目配双语/罗马音歌词、本机零 Python 单曲下载与歌回切片 —— 全部仅存本机，零云端负担
           </p>
         </div>
 
@@ -55,7 +55,7 @@ export const LocalStudioPage: React.FC<LocalStudioPageProps> = ({ onAddToPlaylis
                 : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             }`}
           >
-            <Scissors size={13} /> 本地歌回切片与依赖
+            <Scissors size={13} /> 在线采集与切片
           </button>
         </div>
       </div>

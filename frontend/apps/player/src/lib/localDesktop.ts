@@ -45,6 +45,11 @@ export interface LocalSliceBatchResult {
   logs: string[];
 }
 
+export interface LocalSingleCrawlResult {
+  track: LocalTrackRecord;
+  logs: string[];
+}
+
 export interface LocalSliceProgressSnapshot {
   active: boolean;
   stage: string;
@@ -183,6 +188,27 @@ export const getLocalSliceProgress = (): Promise<LocalSliceProgressSnapshot | nu
   isTauriRuntime()
     ? invokeTauri<LocalSliceProgressSnapshot>("get_local_slice_progress")
     : Promise.resolve(null);
+
+export const runLocalCrawlSingle = (args: {
+  url: string;
+  proxyUrl?: string;
+  cookiesPath?: string;
+  qualityMode: SliceQualityMode;
+  titleOverride?: string;
+  artistOverride?: string;
+  originalArtistOverride?: string;
+  albumOverride?: string;
+}): Promise<LocalSingleCrawlResult> =>
+  invokeTauri<LocalSingleCrawlResult>("local_crawl_single_track", {
+    url: args.url,
+    proxyUrl: args.proxyUrl || null,
+    cookiesPath: args.cookiesPath || null,
+    qualityMode: args.qualityMode,
+    titleOverride: args.titleOverride || null,
+    artistOverride: args.artistOverride || null,
+    originalArtistOverride: args.originalArtistOverride || null,
+    albumOverride: args.albumOverride || null,
+  });
 
 export const runLocalSliceStream = (args: {
   url: string;
