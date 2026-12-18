@@ -161,8 +161,51 @@ fn format_clock(sec: f64) -> String {
     format!("{m:02}:{s:02}")
 }
 
+fn read_lossy_lines<R: std::io::Read>(reader: R, mut on_line: impl FnMut(String)) {
+    let mut br = BufReader::new(reader);
+    let mut raw = Vec::new();
+    loop {
+        raw.clear();
+        match br.read_until(b'\n', &mut raw) {
+            Ok(0) => break,
+            Ok(_) => {
+                while matches!(raw.last(), Some(b'\n' | b'\r')) {
+                    raw.pop();
+                }
+                let line = String::from_utf8_lossy(&raw).into_owned();
+                on_line(line);
+            }
+            Err(_) => break,
+        }
+    }
+}
+
+fn summarize_yt_dlp_error(stderr_text: &str) -> String {
+    let error_lines: Vec<&str> = stderr_text
+        .lines()
+        .map(str::trim)
+        .filter(|l| l.starts_with("ERROR:"))
+        .collect();
+    let core = if !error_lines.is_empty() {
+        error_lines.join(" | ")
+    } else {
+        stderr_text.trim().to_string()
+    };
+    let lower = core.to_lowercase();
+    if lower.contains("sign in to confirm") || lower.contains("not a bot") {
+        format!(
+            "yt-dlp 下载失败: {core}（提示：YouTube 对当前代理节点触发了登录校验，请切换代理节点或在上方配置浏览器导出的 cookies.txt 后重试）"
+        )
+    } else {
+        format!("yt-dlp 下载失败: {core}")
+    }
+}
+
 pub fn run_yt_dlp_stream(mut cmd: Command, progress: &CrawlerProgressState) -> Result<(), String> {
-    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+    cmd.env("PYTHONIOENCODING", "utf-8")
+        .env("PYTHONUTF8", "1")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     let mut child = cmd.spawn().map_err(|e| format!("启动 yt-dlp 失败: {e}"))?;
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
@@ -170,30 +213,30 @@ pub fn run_yt_dlp_stream(mut cmd: Command, progress: &CrawlerProgressState) -> R
     let err_handle = std::thread::spawn(move || {
         let mut buf = String::new();
         if let Some(err) = stderr {
-            let reader = BufReader::new(err);
-            for line in reader.lines().map_while(Result::ok) {
-                if !buf.is_empty() {
-                    buf.push('\n');
+            read_lossy_lines(err, |line| {
+                if buf.len() < 8000 {
+                    if !buf.is_empty() {
+                        buf.push('\n');
+                    }
+                    buf.push_str(&line);
                 }
-                buf.push_str(&line);
-            }
+            });
         }
         buf
     });
 
     if let Some(out) = stdout {
-        let reader = BufReader::new(out);
-        for line in reader.lines().map_while(Result::ok) {
+        read_lossy_lines(out, |line| {
             if let Some((pct, detail)) = parse_yt_dlp_percent(&line) {
                 progress.update("download", pct, detail);
             }
-        }
+        });
     }
 
     let status = child.wait().map_err(|e| format!("等待 yt-dlp 失败: {e}"))?;
     let stderr_text = err_handle.join().unwrap_or_default();
     if !status.success() {
-        return Err(format!("yt-dlp 下载失败: {}", stderr_text.trim()));
+        return Err(summarize_yt_dlp_error(&stderr_text));
     }
     progress.update("download", 100, "音轨与封面下载完成");
     Ok(())
@@ -215,22 +258,20 @@ pub fn run_ffmpeg_stream(
     let err_handle = std::thread::spawn(move || {
         let mut buf = String::new();
         if let Some(err) = stderr {
-            let reader = BufReader::new(err);
-            for line in reader.lines().map_while(Result::ok) {
+            read_lossy_lines(err, |line| {
                 if buf.len() < 4000 {
                     if !buf.is_empty() {
                         buf.push('\n');
                     }
                     buf.push_str(&line);
                 }
-            }
+            });
         }
         buf
     });
 
     if let Some(out) = stdout {
-        let reader = BufReader::new(out);
-        for line in reader.lines().map_while(Result::ok) {
+        read_lossy_lines(out, |line| {
             if let Some(us_str) = line.strip_prefix("out_time_us=") {
                 if let Ok(us) = us_str.trim().parse::<f64>() {
                     let cur_sec = (us / 1_000_000.0).max(0.0);
@@ -252,7 +293,7 @@ pub fn run_ffmpeg_stream(
                     progress.update("transcode", pct, detail);
                 }
             }
-        }
+        });
     }
 
     let status = child.wait().map_err(|e| format!("等待 ffmpeg 失败: {e}"))?;
