@@ -1,9 +1,10 @@
 import React from "react";
-import { CATEGORY_LABELS, formatDuration } from "@honey-starlight/shared";
+import { CATEGORY_LABELS, formatDuration, isLocalTrack } from "@honey-starlight/shared";
 import {
   CheckCircle2,
   ChevronDown,
   Download,
+  HardDrive,
   Heart,
   MessageSquare,
   Music2,
@@ -42,6 +43,7 @@ export const FullscreenPlayer: React.FC = () => {
 
   if (!fullscreenOpen || !currentTrack) return null;
 
+  const localMode = isLocalTrack(currentTrack);
   const coverUrl = api.resolveAssetUrl(currentTrack.cover_full_url ?? currentTrack.cover_thumb_url);
   const isCached = cachedIds.has(currentTrack.id);
   const isCaching = cachingTrackIds.has(currentTrack.id);
@@ -125,7 +127,11 @@ export const FullscreenPlayer: React.FC = () => {
               {currentTrack.is_favorited ? "已收藏" : "收藏"}
             </button>
 
-            {isCached ? (
+            {localMode ? (
+              <span className="flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-4 py-1.5 text-xs text-emerald-300">
+                <HardDrive size={13} /> 本机曲库
+              </span>
+            ) : isCached ? (
               <span className="flex items-center gap-1.5 rounded-full bg-[var(--accent-star-soft)] px-4 py-1.5 text-xs text-[var(--accent-star)]">
                 <CheckCircle2 size={13} /> 已缓存到本地
               </span>
@@ -213,6 +219,14 @@ export const FullscreenPlayer: React.FC = () => {
               currentTimeSec={currentTime}
               onSeekSec={seek}
             />
+          ) : localMode ? (
+            <div className="hs-glass flex h-[430px] flex-col items-center justify-center rounded-3xl p-8 text-center">
+              <HardDrive size={26} className="mb-3 text-emerald-300" />
+              <p className="text-base font-medium text-[var(--text-primary)]">本机曲目不参与云端评论区</p>
+              <p className="mt-2 max-w-sm text-xs leading-relaxed text-[var(--text-secondary)]">
+                该歌曲仅保存在当前设备的本机曲库中，不会上传至云端，也仅对自己可见。
+              </p>
+            </div>
           ) : (
             <div className="hs-glass rounded-3xl p-5">
               <CommentsSection

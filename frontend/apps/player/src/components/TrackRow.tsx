@@ -1,6 +1,11 @@
 import React from "react";
-import { CATEGORY_LABELS, formatDuration, type TrackSummary } from "@honey-starlight/shared";
-import { CheckCircle2, Download, Heart, ListPlus, Music2, Play, Pause } from "lucide-react";
+import {
+  CATEGORY_LABELS,
+  formatDuration,
+  isLocalTrack,
+  type TrackSummary,
+} from "@honey-starlight/shared";
+import { CheckCircle2, Cloud, Download, HardDrive, Heart, ListPlus, Music2, Play, Pause } from "lucide-react";
 import { useAuth } from "../state/AuthContext";
 import { usePlayer } from "../state/PlayerContext";
 import { useSettings } from "../state/SettingsContext";
@@ -9,6 +14,7 @@ interface TrackRowProps {
   track: TrackSummary;
   index: number;
   queueContext: TrackSummary[];
+  showSourceBadge?: boolean;
   onFavoriteChanged?: (trackId: string, favorited: boolean) => void;
   onAddToPlaylist?: (track: TrackSummary) => void;
 }
@@ -17,6 +23,7 @@ export const TrackRow: React.FC<TrackRowProps> = ({
   track,
   index,
   queueContext,
+  showSourceBadge = false,
   onFavoriteChanged,
   onAddToPlaylist,
 }) => {
@@ -33,10 +40,11 @@ export const TrackRow: React.FC<TrackRowProps> = ({
     manualCacheTrack,
   } = usePlayer();
 
+  const localMode = isLocalTrack(track);
   const isCurrent = currentTrack?.id === track.id;
   const isCached = cachedIds.has(track.id);
   const isCaching = cachingTrackIds.has(track.id);
-  const disabledOffline = isOffline && !isCached;
+  const disabledOffline = !localMode && isOffline && !isCached;
   const coverUrl = api.resolveAssetUrl(track.cover_thumb_url);
 
   const handlePlay = () => {
@@ -95,9 +103,19 @@ export const TrackRow: React.FC<TrackRowProps> = ({
           >
             {track.title}
           </p>
-          <span className="shrink-0 rounded-md bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
-            {CATEGORY_LABELS[track.category]}
-          </span>
+          {localMode ? (
+            <span className="inline-flex shrink-0 items-center gap-0.5 rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-300">
+              <HardDrive size={9} /> 本机
+            </span>
+          ) : showSourceBadge ? (
+            <span className="inline-flex shrink-0 items-center gap-0.5 rounded-md bg-[var(--accent-star-soft)] px-1.5 py-0.5 text-[10px] text-[var(--accent-star)]">
+              <Cloud size={9} /> 云端
+            </span>
+          ) : (
+            <span className="shrink-0 rounded-md bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
+              {CATEGORY_LABELS[track.category]}
+            </span>
+          )}
         </div>
         <p className="truncate text-xs text-[var(--text-secondary)]">
           {track.artist}
@@ -107,7 +125,7 @@ export const TrackRow: React.FC<TrackRowProps> = ({
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5">
-        {isCached ? (
+        {localMode ? null : isCached ? (
           <span
             className="flex items-center gap-1 rounded-full bg-[var(--accent-star-soft)] px-2 py-0.5 text-[10px] text-[var(--accent-star)]"
             title="已缓存到本地"

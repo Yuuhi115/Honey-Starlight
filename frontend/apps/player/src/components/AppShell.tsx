@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from "react";
 import {
   Award,
   Disc3,
+  FolderHeart,
   HardDrive,
   Heart,
   Home,
@@ -31,6 +32,7 @@ export type NavRoute =
   | "rankings"
   | "favorites"
   | "playlists"
+  | "local_studio"
   | "cache"
   | "settings"
   | "search";
@@ -55,6 +57,7 @@ const MAIN_NAV: { id: NavRoute; label: string; icon: React.ReactNode }[] = [
 const MY_NAV: { id: NavRoute; label: string; icon: React.ReactNode }[] = [
   { id: "favorites", label: "我喜欢的", icon: <Heart size={16} /> },
   { id: "playlists", label: "我的歌单", icon: <ListMusic size={16} /> },
+  { id: "local_studio", label: "本地曲库与工作室", icon: <FolderHeart size={16} /> },
   { id: "cache", label: "本地缓存", icon: <HardDrive size={16} /> },
 ];
 

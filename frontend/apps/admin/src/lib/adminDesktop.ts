@@ -1,3 +1,5 @@
+import type { ManagedToolsStatus, ToolInstallProgress } from "@honey-starlight/shared";
+
 interface TauriInternals {
   invoke: <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
 }
@@ -12,6 +14,7 @@ export interface LocalToolConfig {
   ytDlpPath: string;
   ffmpegPath: string;
   proxyUrl: string;
+  githubMirror: string;
   cookiesPath: string;
 }
 
@@ -53,6 +56,7 @@ export const DEFAULT_TOOL_CONFIG: LocalToolConfig = {
   ffmpegPath:
     "D:\\ytdlp\\ffmpeg-master-latest-win64-gpl-shared\\ffmpeg-master-latest-win64-gpl-shared\\bin\\ffmpeg.exe",
   proxyUrl: "",
+  githubMirror: "",
   cookiesPath: "",
 };
 
@@ -85,6 +89,31 @@ export async function checkLocalTools(config: LocalToolConfig): Promise<ToolChec
   return invokeTauri<ToolCheckResult>("check_local_tools", {
     ytDlpPath: config.ytDlpPath,
     ffmpegPath: config.ffmpegPath,
+  });
+}
+
+export async function detectManagedToolsAdmin(
+  config: LocalToolConfig
+): Promise<ManagedToolsStatus> {
+  return invokeTauri<ManagedToolsStatus>("detect_managed_tools", {
+    ytDlpPath: config.ytDlpPath || null,
+    ffmpegPath: config.ffmpegPath || null,
+  });
+}
+
+export async function getToolInstallProgressAdmin(): Promise<ToolInstallProgress | null> {
+  if (!isTauriDesktop()) return null;
+  return invokeTauri<ToolInstallProgress>("get_tool_install_progress");
+}
+
+export async function installManagedToolsAdmin(
+  config: LocalToolConfig,
+  forceReinstall = false
+): Promise<ManagedToolsStatus> {
+  return invokeTauri<ManagedToolsStatus>("install_managed_tools", {
+    proxyUrl: config.proxyUrl || null,
+    githubMirror: config.githubMirror || null,
+    forceReinstall,
   });
 }
 

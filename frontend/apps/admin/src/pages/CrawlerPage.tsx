@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   CloudUpload,
   Disc3,
+  Download,
   RotateCcw,
   Scissors,
   Terminal,
@@ -12,9 +13,11 @@ import {
   Youtube,
 } from "lucide-react";
 import {
-  checkLocalTools,
   crawlSingleTrackLocal,
+  detectManagedToolsAdmin,
   getCrawlerProgress,
+  getToolInstallProgressAdmin,
+  installManagedToolsAdmin,
   isTauriDesktop,
   loadToolConfig,
   saveToolConfig,
@@ -66,6 +69,9 @@ export const CrawlerPage: React.FC = () => {
 
   const [toolCfg, setToolCfg] = useState<LocalToolConfig>(loadToolConfig);
   const [toolStatus, setToolStatus] = useState<string | null>(null);
+  const [installingTools, setInstallingTools] = useState(false);
+  const [installDetail, setInstallDetail] = useState<string | null>(null);
+  const [installPct, setInstallPct] = useState(0);
   const [tab, setTab] = useState<"single" | "slice">("single");
 
   const [singleUrl, setSingleUrl] = useState("");
@@ -158,20 +164,70 @@ export const CrawlerPage: React.FC = () => {
 
   const handleSaveAndCheckTools = async () => {
     saveToolConfig(toolCfg);
-    appendLog("已保存本地工具路径配置，开始检测 yt-dlp 与 ffmpeg...");
+    appendLog("已保存本地工具路径配置，开始检测 yt-dlp / ffmpeg / JS 运行时...");
     try {
-      const res = await checkLocalTools(toolCfg);
+      const res = await detectManagedToolsAdmin(toolCfg);
+      const nextCfg = {
+        ...toolCfg,
+        ytDlpPath: res.yt_dlp_ok ? res.yt_dlp_path : toolCfg.ytDlpPath,
+        ffmpegPath: res.ffmpeg_ok ? res.ffmpeg_path : toolCfg.ffmpegPath,
+      };
+      setToolCfg(nextCfg);
+      saveToolConfig(nextCfg);
       const summary = `yt-dlp: ${res.yt_dlp_ok ? res.yt_dlp_version : "未就绪"} | ffmpeg: ${
-        res.ffmpeg_ok ? res.ffmpeg_version : "未就绪"
-      }`;
+        res.ffmpeg_ok ? "已就绪" : "未就绪"
+      } | JS 运行时: ${res.js_runtime_ok ? `${res.js_runtime_kind} ${res.js_runtime_version}` : "未就绪"}`;
       setToolStatus(summary);
       appendLog(summary);
-      notify(res.yt_dlp_ok && res.ffmpeg_ok ? "本地采集工具检测全部通过" : "请检查工具路径", "info");
+      notify(
+        res.yt_dlp_ok && res.ffmpeg_ok && res.js_runtime_ok
+          ? "本地采集工具与 JS 运行时全部就绪"
+          : "存在未就绪依赖，可点击「一键自动安装缺失依赖」",
+        "info"
+      );
     } catch (err) {
       const msg = err instanceof Error ? err.message : "检测失败";
       setToolStatus(msg);
       appendLog(msg);
       notify(msg, "error");
+    }
+  };
+
+  const handleInstallMissingTools = async () => {
+    if (!desktop || installingTools) return;
+    saveToolConfig(toolCfg);
+    setInstallingTools(true);
+    setInstallPct(0);
+    setInstallDetail("正在检查共享工具目录缺失项...");
+    const timer = window.setInterval(() => {
+      void getToolInstallProgressAdmin()
+        .then((snap) => {
+          if (!snap) return;
+          setInstallPct(snap.percent);
+          setInstallDetail(snap.detail);
+        })
+        .catch(() => undefined);
+    }, 250);
+    try {
+      const res = await installManagedToolsAdmin(toolCfg, false);
+      const nextCfg = {
+        ...toolCfg,
+        ytDlpPath: res.yt_dlp_ok ? res.yt_dlp_path : toolCfg.ytDlpPath,
+        ffmpegPath: res.ffmpeg_ok ? res.ffmpeg_path : toolCfg.ffmpegPath,
+      };
+      setToolCfg(nextCfg);
+      saveToolConfig(nextCfg);
+      const summary = `共享目录 (${res.tools_dir}) 已就绪 · yt-dlp ${res.yt_dlp_version} | JS: ${res.js_runtime_kind}`;
+      setToolStatus(summary);
+      appendLog(summary);
+      notify("共享采集依赖已自动安装并填充路径（用户端与管理员端共用）", "success");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "自动安装失败";
+      appendLog(msg);
+      notify(msg, "error");
+    } finally {
+      window.clearInterval(timer);
+      setInstallingTools(false);
     }
   };
 
@@ -446,29 +502,39 @@ export const CrawlerPage: React.FC = () => {
       )}
 
       <section className="hs-glass space-y-3 rounded-2xl p-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
-            <Wrench size={14} className="text-[var(--accent-honey)]" /> 本机工具环境配置
+            <Wrench size={14} className="text-[var(--accent-honey)]" /> 本机工具环境配置（零 Python · 与用户端共享工具目录）
           </span>
-          <button
-            type="button"
-            onClick={() => void handleSaveAndCheckTools()}
-            className="rounded-xl border border-[var(--border-strong)] px-3 py-1 hover:border-[var(--accent-honey)] hover:text-[var(--accent-honey)]"
-          >
-            保存并检测环境
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={!desktop || installingTools}
+              onClick={() => void handleInstallMissingTools()}
+              className="inline-flex items-center gap-1 rounded-xl bg-[var(--accent-honey)] px-3 py-1 font-semibold text-[#0b1020] disabled:opacity-45"
+            >
+              <Download size={12} /> {installingTools ? `安装中 ${installPct}%` : "一键自动安装缺失依赖"}
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleSaveAndCheckTools()}
+              className="rounded-xl border border-[var(--border-strong)] px-3 py-1 hover:border-[var(--accent-honey)] hover:text-[var(--accent-honey)]"
+            >
+              保存并检测环境
+            </button>
+          </div>
         </div>
         <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
           <input
             value={toolCfg.ytDlpPath}
             onChange={(e) => setToolCfg({ ...toolCfg, ytDlpPath: e.target.value })}
-            placeholder="yt-dlp.exe 绝对路径"
+            placeholder="yt-dlp.exe 绝对路径（留空将自动使用共享工具目录）"
             className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 outline-none"
           />
           <input
             value={toolCfg.ffmpegPath}
             onChange={(e) => setToolCfg({ ...toolCfg, ffmpegPath: e.target.value })}
-            placeholder="ffmpeg.exe 绝对路径"
+            placeholder="ffmpeg.exe 绝对路径（留空将自动使用共享工具目录）"
             className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 outline-none"
           />
           <input
@@ -478,12 +544,29 @@ export const CrawlerPage: React.FC = () => {
             className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 outline-none"
           />
           <input
+            value={toolCfg.githubMirror}
+            onChange={(e) => setToolCfg({ ...toolCfg, githubMirror: e.target.value })}
+            placeholder="可选 GitHub 加速镜像前缀（一键安装工具用，如 https://gh-proxy.com/）"
+            className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 outline-none"
+          />
+          <input
             value={toolCfg.cookiesPath}
             onChange={(e) => setToolCfg({ ...toolCfg, cookiesPath: e.target.value })}
             placeholder="可选 cookies.txt 绝对路径（应对 YouTube 风控）"
-            className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 outline-none"
+            className="md:col-span-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 outline-none"
           />
         </div>
+        {installingTools && installDetail && (
+          <div className="space-y-1 rounded-xl bg-black/25 p-2.5 text-[11px]">
+            <div className="flex items-center justify-between">
+              <span>{installDetail}</span>
+              <span className="tabular-nums font-semibold text-[var(--accent-honey)]">{installPct}%</span>
+            </div>
+            <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
+              <div className="h-full bg-[var(--accent-honey)] transition-all" style={{ width: `${installPct}%` }} />
+            </div>
+          </div>
+        )}
         {toolStatus && (
           <p className="flex items-center gap-1.5 text-[11px] text-[var(--status-success)]">
             <CheckCircle2 size={13} /> {toolStatus}

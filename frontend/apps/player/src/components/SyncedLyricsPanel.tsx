@@ -1,10 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  extractLocalTrackId,
   findActiveLyricIndex,
+  isLocalTrack,
   type TrackLyricsResponse,
   type TrackSummary,
 } from "@honey-starlight/shared";
 import { RotateCcw, Sparkles } from "lucide-react";
+import { localGetLyrics } from "../lib/localDesktop";
 import { useAuth } from "../state/AuthContext";
 
 interface SyncedLyricsPanelProps {
@@ -47,8 +50,28 @@ export const SyncedLyricsPanel: React.FC<SyncedLyricsPanelProps> = ({
     setLoading(true);
     void (async () => {
       try {
-        const res = await api.get<TrackLyricsResponse>(`/api/v1/tracks/${track.id}/lyrics`);
-        if (!cancelled) setLyrics(res);
+        if (isLocalTrack(track)) {
+          const rec = await localGetLyrics(extractLocalTrackId(track.id));
+          if (!cancelled) {
+            setLyrics(
+              rec
+                ? {
+                    track_id: track.id,
+                    lyrics_supported: true,
+                    has_lyrics: rec.lines.length > 0,
+                    offset_ms: rec.offset_ms ?? 0,
+                    has_translation: rec.lines.some((l) => Boolean(l.translation)),
+                    has_romaji: rec.lines.some((l) => Boolean(l.romaji)),
+                    source: rec.source,
+                    lines: rec.lines,
+                  }
+                : null
+            );
+          }
+        } else {
+          const res = await api.get<TrackLyricsResponse>(`/api/v1/tracks/${track.id}/lyrics`);
+          if (!cancelled) setLyrics(res);
+        }
       } catch {
         if (!cancelled) setLyrics(null);
       } finally {
@@ -115,7 +138,9 @@ export const SyncedLyricsPanel: React.FC<SyncedLyricsPanelProps> = ({
         <Sparkles size={24} className="mb-3 text-[var(--accent-honey)]/80" />
         <p className="text-base font-medium text-[var(--text-primary)]">暂无时间轴歌词</p>
         <p className="mt-2 max-w-sm text-xs leading-relaxed text-[var(--text-secondary)]">
-          管理员在 Studio 歌词工作室配置并保存后，这里将自动呈现日文原文、中文译文与罗马音同步滚动歌词。
+          {isLocalTrack(track)
+            ? "可在「本地曲库与工作室 → 本地歌词工作室」中检索网易云/LRCLIB 或导入 .lrc 配词。"
+            : "管理员在 Studio 歌词工作室配置并保存后，这里将自动呈现日文原文、中文译文与罗马音同步滚动歌词。"}
         </p>
       </div>
     );

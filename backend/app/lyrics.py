@@ -1,16 +1,17 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Query, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import BaseModel
 from sqlalchemy import delete
 
 from .catalog import find_track
-from .dependencies import Admin, CurrentUser, DB
+from .dependencies import Admin, CurrentUser, DB, require_admin
 from .errors import APIError
 from .lyric_lookup import lookup_lyrics
 from .models import Track, TrackLyrics, utc_timestamp, utcnow
 from .schemas import LyricsSearchCandidate, LyricsUpdate
+from .security import rate_limit
 
 router = APIRouter(tags=["lyrics"])
 
@@ -71,9 +72,14 @@ def delete_lyrics(track_id: UUID, db: DB, _admin: Admin):
     return Response(status_code=204)
 
 
-@router.get("/admin/lyrics/search", response_model=LyricsSearchResponse)
+def limit_lyrics_search(request: Request, user: CurrentUser):
+    rate_limit(request.app.state.cache, "lyrics_search", str(user.id), limit=20, window=60)
+
+
+@router.get("/lyrics/search", response_model=LyricsSearchResponse, dependencies=[Depends(limit_lyrics_search)])
+@router.get("/admin/lyrics/search", response_model=LyricsSearchResponse, dependencies=[Depends(require_admin)])
 async def search_lyrics(
-    _admin: Admin, title: Annotated[str, Query(min_length=1, max_length=255)],
+    title: Annotated[str, Query(min_length=1, max_length=255)],
     artist: Annotated[str, Query(max_length=255)] = "",
     provider: Literal["all", "netease", "lrclib"] = "all",
 ):

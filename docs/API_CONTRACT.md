@@ -404,15 +404,19 @@
 - 云端轨道：`source = "cloud"`，唯一键 `cloud:<track_id>`，沿用现有 `TrackSummary` 与签名流式播放/三级缓存链路。
 - 本机轨道：`source = "local"`，唯一键 `local:<local_id>`，包含 `local_id`、`title`、`artist`、`original_artist`、`duration_sec`、`file_path`、`cover_path`、`has_lyrics`、`created_at`；通过 Tauri `asset://` 协议直接播放，不触发云端播放上报或云端缓存逻辑。
 
-### 9.2 本机持久化结构（存于用户应用数据目录）
-- `local_library.json`（或本机轻量 SQLite）：存储 `LocalTrackRecord[]`；
-- `local_lyrics/<local_id>.json`：与云端 `LyricLine[]` + `offset_ms` + `source` 完全同构，直接复用同一套歌词编辑器与全屏滚动歌词渲染器；
-- `hybrid_playlists.json`：按 `playlist_id`（云端歌单 ID 或纯本地歌单 ID）记录用户加入的 `local:<local_id>` 条目及插入顺序，渲染歌单时与云端 `GET /api/v1/playlists/{playlist_id}` 返回的云端条目按序合并。
+### 9.2 本机持久化与三目录自定义配置（绿色单文件 `.exe` 免安装开箱可用）
+- `storage_paths.json`（存于 `%LOCALAPPDATA%\com.honeystarlight.player\`）：记录可由用户在「设置」中查看与自定义的三大目录，更改后 Rust 动态调用 `asset_protocol_scope().allow_directory(..., true)` 放行任意盘符音频/封面播放：
+  1. `local_library_dir`（默认 `%LOCALAPPDATA%\com.honeystarlight.player\local_library`）：存放拷贝入库的 `audio/<local_id>.<ext>`、`covers/<local_id>.<ext>`、`local_library.json`、`local_lyrics/<local_id>.json`、`hybrid_playlists.json`（含云端歌单本机叠层、纯本机歌单与本机收藏）；
+  2. `tools_dir`（默认 `%LOCALAPPDATA%\Honey & Starlight\tools`，用户端与管理员端共享）：存放一键下载的 `yt-dlp.exe`、`ffmpeg.exe`、`ffprobe.exe`、`deno.exe`；
+  3. `audio_cache_dir`（默认 `%LOCALAPPDATA%\com.honeystarlight.player\audio_cache`）：存放云端自动/手动缓存的音频文件。
+- `local_lyrics/<local_id>.json`：与云端 `LyricLine[]` + `offset_ms` + `source` 完全同构，直接复用同一套歌词编辑器与全屏滚动歌词渲染器（**仅面向本机曲库歌曲**，不覆盖云端歌曲歌词）。
+- `hybrid_playlists.json`：按 `playlist_id` 记录用户加入云端歌单的 `local:<local_id>` 叠层条目，并支持独立存储纯本机歌单与本机收藏集合 `favorite_local_ids`。
 
-### 9.3 零 Python 依赖一键工具管理器（Tauri Rust 层）
-- 私有工具目录：`%LOCALAPPDATA%\Honey & Starlight\tools\`（管理员端与用户端均可复用同一套自动检测/下载命令）；
+### 9.3 零 Python 依赖一键工具管理器（Tauri Rust 层，用户端 & 管理员端双端共享）
+- 默认共享目录：`%LOCALAPPDATA%\Honey & Starlight\tools\`（用户端设置中可自定义）；
 - 检测与下载清单（全部为 Windows 绿色独立单文件，**零 Python 依赖**）：
   1. `yt-dlp.exe`（GitHub Releases 官方 PyInstaller 单文件版）；
   2. `ffmpeg.exe` + `ffprobe.exe`（官方静态构建 essentials 压缩包解压提取）；
-  3. **JS 运行时防踩坑（避开 M1 YouTube EJS 失败问题）**：先检测系统 PATH 或私有目录是否已有 `node.exe` / `deno.exe`；若两者皆无，自动下载独立单文件 `deno.exe` 并在执行 `yt-dlp` 时显式注入 `--js-runtimes deno:<path>`（或 `node:<path>`）。
-- 自动下载过程在 Rust 后台异步线程执行，支持读取用户填写的代理地址并实时汇报下载阶段与百分比进度；支持手动覆盖路径作为离线/弱网兜底。
+  3. **JS 运行时防踩坑（避开 M1 YouTube EJS 失败问题）**：先检测系统 PATH 或工具目录是否已有 `node.exe` / `deno.exe`；若两者皆无，自动下载独立单文件 `deno.exe` 并在执行 `yt-dlp` 时显式注入 `--js-runtimes deno:<path>`（或 `node:<path>`）。
+- 下载能力：在 Rust 后台异步线程执行，支持**代理地址**（默认留空跟随系统/直连）、**可选 GitHub 下载加速镜像前缀**、实时汇报下载阶段与百分比进度，并保留手动覆盖路径作为离线兜底。
+- 用户端本地歌回切片额外提供音质切换参数 `quality_mode: "m4a_192k" | "original"`（标准 192k M4A / 保留原音质）与 `auto_create_playlist: bool`。

@@ -1,4 +1,5 @@
 mod crawler;
+mod tools_manager;
 
 use crawler::{
     find_first_with_prefix, new_cmd, parse_info_json_metadata, run_ffmpeg_stream,
@@ -8,6 +9,10 @@ use crawler::{
 use serde::Serialize;
 use std::fs;
 use tauri::{AppHandle, Manager, State};
+use tools_manager::{
+    detect_tools, install_missing_tools, resolve_js_runtime_arg, ManagedToolsStatus,
+    ToolInstallProgress, ToolInstallState,
+};
 
 #[derive(Serialize)]
 struct ToolCheckResult {
@@ -77,6 +82,7 @@ async fn crawl_single_track(
         let mut logs = Vec::new();
         let out_tpl = job.join("source.%(ext)s");
 
+        let js_runtime = resolve_js_runtime_arg();
         let mut cmd = new_cmd(&yt_dlp_path);
         cmd.args([
             "-f",
@@ -84,7 +90,7 @@ async fn crawl_single_track(
             "--newline",
             "--progress",
             "--js-runtimes",
-            "node",
+            &js_runtime,
             "--ffmpeg-location",
             &ffmpeg_path,
             "--write-info-json",
@@ -192,6 +198,7 @@ async fn slice_stream_tracks(
         let mut logs = Vec::new();
         let out_tpl = job.join("stream.%(ext)s");
 
+        let js_runtime = resolve_js_runtime_arg();
         let mut cmd = new_cmd(&yt_dlp_path);
         cmd.args([
             "-f",
@@ -199,7 +206,7 @@ async fn slice_stream_tracks(
             "--newline",
             "--progress",
             "--js-runtimes",
-            "node",
+            &js_runtime,
             "--ffmpeg-location",
             &ffmpeg_path,
             "--write-info-json",
@@ -333,11 +340,12 @@ async fn fetch_youtube_subtitles(
         let job = work_dir(&app, "subs")?;
         let out_tpl = job.join("sub.%(ext)s");
 
+        let js_runtime = resolve_js_runtime_arg();
         let mut cmd = new_cmd(&yt_dlp_path);
         cmd.args([
             "--skip-download",
             "--js-runtimes",
-            "node",
+            &js_runtime,
             "--write-subs",
             "--write-auto-subs",
             "--sub-langs",
@@ -449,9 +457,47 @@ async fn local_http_get(
     .map_err(|e| format!("本机请求线程异常: {e}"))?
 }
 
+#[tauri::command]
+async fn detect_managed_tools(
+    yt_dlp_path: Option<String>,
+    ffmpeg_path: Option<String>,
+) -> Result<ManagedToolsStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        detect_tools(yt_dlp_path.as_deref(), ffmpeg_path.as_deref())
+    })
+    .await
+    .map_err(|e| format!("工具检测线程异常: {e}"))
+}
+
+#[tauri::command]
+fn get_tool_install_progress(state: State<'_, ToolInstallState>) -> ToolInstallProgress {
+    state.snapshot()
+}
+
+#[tauri::command]
+async fn install_managed_tools(
+    state: State<'_, ToolInstallState>,
+    proxy_url: Option<String>,
+    github_mirror: Option<String>,
+    force_reinstall: Option<bool>,
+) -> Result<ManagedToolsStatus, String> {
+    let progress = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        install_missing_tools(
+            proxy_url.as_deref(),
+            github_mirror.as_deref(),
+            force_reinstall.unwrap_or(false),
+            &progress,
+        )
+    })
+    .await
+    .map_err(|e| format!("工具安装线程异常: {e}"))?
+}
+
 pub fn run() {
     tauri::Builder::default()
         .manage(CrawlerProgressState::default())
+        .manage(ToolInstallState::default())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.show();
@@ -462,6 +508,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_crawler_progress,
             check_local_tools,
+            detect_managed_tools,
+            get_tool_install_progress,
+            install_managed_tools,
             crawl_single_track,
             slice_stream_tracks,
             read_local_file_bytes,

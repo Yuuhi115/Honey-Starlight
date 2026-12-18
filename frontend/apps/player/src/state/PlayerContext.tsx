@@ -1,7 +1,14 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import type { PlayTicketResponse, TrackSummary } from "@honey-starlight/shared";
+import {
+  extractLocalTrackId,
+  isLocalTrack,
+  type PlayTicketResponse,
+  type TrackSummary,
+} from "@honey-starlight/shared";
 import { cacheAudioFromUrl, getCachedAudioUrl } from "../lib/desktop";
+import { convertLocalFileSrc } from "../lib/localDesktop";
 import { useAuth } from "./AuthContext";
+import { useLocalLibrary } from "./LocalLibraryContext";
 import { useSettings } from "./SettingsContext";
 import { useToast } from "./ToastContext";
 
@@ -43,6 +50,7 @@ const PlayerContext = createContext<PlayerContextValue | null>(null);
 
 export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { api, isOffline } = useAuth();
+  const { toggleLocalFavorite } = useLocalLibrary();
   const { settings, cachedIds, refreshCacheList } = useSettings();
   const { notify } = useToast();
 
@@ -97,6 +105,10 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const manualCacheTrack = useCallback(
     async (track: TrackSummary) => {
+      if (isLocalTrack(track)) {
+        notify(`「${track.title}」为本机曲库音频，已在当前设备本地存储`, "info");
+        return;
+      }
       if (settings.cachePolicy === "off") {
         notify("当前已关闭本地缓存，请先在设置中切换为「自动」或「手动确认缓存」", "info");
         return;
@@ -133,7 +145,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
       let okCount = 0;
       for (const track of tracks) {
-        if (cachedIds.has(track.id)) continue;
+        if (isLocalTrack(track) || cachedIds.has(track.id)) continue;
         try {
           await manualCacheTrack(track);
           okCount += 1;
@@ -164,16 +176,25 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (historyTimerRef.current) window.clearTimeout(historyTimerRef.current);
 
       try {
-        let sourceUrl: string | null = await getCachedAudioUrl(track.id);
+        const localMode = isLocalTrack(track);
+        let sourceUrl: string | null = null;
         let remoteStreamUrl: string | null = null;
 
-        if (!sourceUrl) {
-          if (isOffline) {
-            throw new Error("当前处于离线状态，该曲目尚未缓存到本地");
+        if (localMode) {
+          if (!track.local_audio_path) {
+            throw new Error("未找到该本机曲目的音频文件路径");
           }
-          const ticket = await api.post<PlayTicketResponse>(`/api/v1/tracks/${track.id}/play-ticket`);
-          remoteStreamUrl = api.resolveStreamUrl(ticket.stream_url);
-          sourceUrl = remoteStreamUrl;
+          sourceUrl = convertLocalFileSrc(track.local_audio_path);
+        } else {
+          sourceUrl = await getCachedAudioUrl(track.id);
+          if (!sourceUrl) {
+            if (isOffline) {
+              throw new Error("当前处于离线状态，该曲目尚未缓存到本地");
+            }
+            const ticket = await api.post<PlayTicketResponse>(`/api/v1/tracks/${track.id}/play-ticket`);
+            remoteStreamUrl = api.resolveStreamUrl(ticket.stream_url);
+            sourceUrl = remoteStreamUrl;
+          }
         }
 
         if (blobUrlRef.current && blobUrlRef.current !== sourceUrl) {
@@ -200,13 +221,13 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           await audio.play();
         }
 
-        if (!isOffline) {
+        if (!localMode && !isOffline) {
           historyTimerRef.current = window.setTimeout(() => {
             api.post("/api/v1/history/plays", { track_id: track.id }).catch(() => undefined);
           }, 5000);
         }
 
-        if (remoteStreamUrl && settings.cachePolicy === "auto" && !cachedIds.has(track.id)) {
+        if (!localMode && remoteStreamUrl && settings.cachePolicy === "auto" && !cachedIds.has(track.id)) {
           cacheAudioFromUrl(track, remoteStreamUrl, settings.maxCacheGb * 1024 * 1024 * 1024)
             .then(() => refreshCacheList())
             .catch(() => undefined);
@@ -304,6 +325,20 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const toggleFavorite = useCallback(
     async (track: TrackSummary) => {
+      if (isLocalTrack(track)) {
+        try {
+          const nextFav = await toggleLocalFavorite(extractLocalTrackId(track.id));
+          setCurrentTrack((prev) => (prev?.id === track.id ? { ...prev, is_favorited: nextFav } : prev));
+          setQueue((prev) =>
+            prev.map((item) => (item.id === track.id ? { ...item, is_favorited: nextFav } : item))
+          );
+          notify(nextFav ? "已加入本机收藏" : "已取消本机收藏", "success");
+          return nextFav;
+        } catch (err) {
+          notify(err instanceof Error ? err.message : "本机收藏操作失败", "error");
+          return track.is_favorited;
+        }
+      }
       const nextFav = !track.is_favorited;
       try {
         if (nextFav) {
@@ -322,7 +357,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return track.is_favorited;
       }
     },
-    [api, notify]
+    [api, notify, toggleLocalFavorite]
   );
 
   return (

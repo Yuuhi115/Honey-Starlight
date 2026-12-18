@@ -1,7 +1,9 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import type { CachePolicy, MotionLevel, ThemeMode, UserProfile } from "@honey-starlight/shared";
-import { CheckCircle2, Globe, LogOut, RefreshCw, Save } from "lucide-react";
+import { CheckCircle2, FolderOpen, Globe, HardDrive, LogOut, RefreshCw, RotateCcw, Save } from "lucide-react";
+import { openDirectoryInExplorer, pickDirectoryDialog } from "../lib/localDesktop";
 import { useAuth } from "../state/AuthContext";
+import { useLocalLibrary } from "../state/LocalLibraryContext";
 import { useRemoteTheme } from "../state/RemoteThemeContext";
 import { useSettings } from "../state/SettingsContext";
 import { useToast } from "../state/ToastContext";
@@ -9,10 +11,22 @@ import { useToast } from "../state/ToastContext";
 export const SettingsPage: React.FC = () => {
   const { api, user, setUser, serverUrl, setServerUrl, logout } = useAuth();
   const { settings, updateSettings } = useSettings();
+  const { desktopReady, storagePaths, updateStoragePaths, resetStoragePath } = useLocalLibrary();
   const { refreshRemoteTheme } = useRemoteTheme();
   const { notify } = useToast();
 
   const [urlInput, setUrlInput] = useState(serverUrl);
+  const [libDirInput, setLibDirInput] = useState("");
+  const [toolsDirInput, setToolsDirInput] = useState("");
+  const [cacheDirInput, setCacheDirInput] = useState("");
+  const [savingPaths, setSavingPaths] = useState(false);
+
+  useEffect(() => {
+    if (!storagePaths) return;
+    setLibDirInput(storagePaths.local_library_dir);
+    setToolsDirInput(storagePaths.tools_dir);
+    setCacheDirInput(storagePaths.audio_cache_dir);
+  }, [storagePaths]);
   const [nickname, setNickname] = useState(user?.nickname ?? "");
   const [oldPassword, setOldPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -28,6 +42,56 @@ export const SettingsPage: React.FC = () => {
       const msg = err instanceof Error ? err.message : "无法连接到目标服务器";
       setHealthResult(msg);
       notify(msg, "error");
+    }
+  };
+
+  const handleSaveStoragePaths = async () => {
+    if (!desktopReady || savingPaths) return;
+    setSavingPaths(true);
+    try {
+      await updateStoragePaths({
+        localLibraryDir: libDirInput,
+        toolsDir: toolsDirInput,
+        audioCacheDir: cacheDirInput,
+      });
+      notify("本机存储目录已更新并立即生效", "success");
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "保存目录配置失败", "error");
+    } finally {
+      setSavingPaths(false);
+    }
+  };
+
+  const handleBrowseDir = async (
+    key: "local_library_dir" | "tools_dir" | "audio_cache_dir",
+    title: string,
+    current: string
+  ) => {
+    try {
+      const picked = await pickDirectoryDialog(title, current);
+      if (!picked) return;
+      if (key === "local_library_dir") {
+        setLibDirInput(picked);
+        await updateStoragePaths({ localLibraryDir: picked });
+      } else if (key === "tools_dir") {
+        setToolsDirInput(picked);
+        await updateStoragePaths({ toolsDir: picked });
+      } else {
+        setCacheDirInput(picked);
+        await updateStoragePaths({ audioCacheDir: picked });
+      }
+      notify("目录已切换并生效", "success");
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "选择目录失败", "error");
+    }
+  };
+
+  const handleResetDir = async (key: "local_library_dir" | "tools_dir" | "audio_cache_dir") => {
+    try {
+      await resetStoragePath(key);
+      notify("已恢复默认目录", "info");
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "恢复默认失败", "error");
     }
   };
 
@@ -195,6 +259,97 @@ export const SettingsPage: React.FC = () => {
           />
         </label>
       </section>
+
+      {desktopReady && (
+        <section className="hs-glass space-y-4 rounded-2xl p-5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="flex items-center gap-1.5 text-sm font-semibold text-[var(--text-primary)]">
+                <HardDrive size={15} className="text-[var(--accent-honey)]" /> 本机存储目录管理
+              </h2>
+              <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+                单文件绿色版自动使用 %LOCALAPPDATA%，若 C 盘空间紧张可随时自定义至 D 盘等任意目录
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={savingPaths}
+              onClick={() => void handleSaveStoragePaths()}
+              className="inline-flex items-center gap-1 rounded-xl bg-[var(--accent-honey)] px-3.5 py-1.5 font-semibold text-[#0b1020] disabled:opacity-45"
+            >
+              <Save size={12} /> {savingPaths ? "保存中..." : "保存路径修改"}
+            </button>
+          </div>
+
+          {(
+            [
+              {
+                key: "local_library_dir" as const,
+                title: "本地曲库目录",
+                desc: "存放本地音频拷贝、封面、本机歌词与混合歌单数据",
+                value: libDirInput,
+                setter: setLibDirInput,
+                defaultPath: storagePaths?.default_local_library_dir ?? "",
+              },
+              {
+                key: "tools_dir" as const,
+                title: "一键采集工具目录（双端共享）",
+                desc: "存放一键下载的 yt-dlp.exe、ffmpeg.exe、ffprobe.exe、deno.exe",
+                value: toolsDirInput,
+                setter: setToolsDirInput,
+                defaultPath: storagePaths?.default_tools_dir ?? "",
+              },
+              {
+                key: "audio_cache_dir" as const,
+                title: "云端播放缓存目录",
+                desc: "存放自动或手动缓存到本地的云端曲目音频",
+                value: cacheDirInput,
+                setter: setCacheDirInput,
+                defaultPath: storagePaths?.default_audio_cache_dir ?? "",
+              },
+            ]
+          ).map((item) => (
+            <div key={item.key} className="space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/55 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="font-medium text-[var(--text-primary)]">{item.title}</p>
+                  <p className="text-[10px] text-[var(--text-secondary)]">{item.desc}</p>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void handleBrowseDir(item.key, `选择${item.title}`, item.value)}
+                    className="rounded-lg border border-[var(--border-strong)] px-2.5 py-1 text-[11px] hover:border-[var(--accent-honey)]"
+                  >
+                    浏览选择
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void openDirectoryInExplorer(item.value || item.defaultPath)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] px-2 py-1 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    title="在资源管理器中打开"
+                  >
+                    <FolderOpen size={11} /> 打开
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleResetDir(item.key)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] px-2 py-1 text-[11px] text-[var(--text-secondary)] hover:text-[var(--accent-honey)]"
+                    title={`恢复默认: ${item.defaultPath}`}
+                  >
+                    <RotateCcw size={11} /> 默认
+                  </button>
+                </div>
+              </div>
+              <input
+                value={item.value}
+                onChange={(e) => item.setter(e.target.value)}
+                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 px-2.5 py-1.5 font-mono text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-honey)]"
+              />
+            </div>
+          ))}
+        </section>
+      )}
 
       <section className="hs-glass space-y-3 rounded-2xl p-5 text-xs">
         <h2 className="flex items-center gap-1.5 text-sm font-semibold text-[var(--text-primary)]">

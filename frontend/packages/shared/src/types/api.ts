@@ -61,6 +61,9 @@ export interface TrackAlias {
 
 export interface TrackSummary {
   id: string;
+  source?: "cloud" | "local";
+  local_audio_path?: string | null;
+  local_cover_path?: string | null;
   title: string;
   artist: string;
   album_id: string | null;
