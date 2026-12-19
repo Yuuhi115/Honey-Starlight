@@ -6,7 +6,7 @@
 
 ## 1. 关键入口索引（防幻觉精准定位，勿盲扫全仓）
 - 设计文档：[PRD.md](file:///e:/hachi%20player/docs/PRD.md)、[UI_SPEC.md](file:///e:/hachi%20player/docs/UI_SPEC.md)、[API_CONTRACT.md](file:///e:/hachi%20player/docs/API_CONTRACT.md)（已完整锁定 M1~M4 全部契约与 vNext 方向）
-- 问题排查档案：[TROUBLESHOOTING.md](file:///e:/hachi%20player/docs/TROUBLESHOOTING.md)（持续归档 `BUG-001`~`BUG-009` 及后续全部报错、根因与防复发规范）
+- 问题排查档案：[TROUBLESHOOTING.md](file:///e:/hachi%20player/docs/TROUBLESHOOTING.md)（持续归档 `BUG-001`~`BUG-010` 及后续全部报错、根因与防复发规范）
 - 全版本交付档案：`docs/tasks/`（**强制归档规范**：无论后端走 CLI、走 MCP 或纯前端/Rust 改动，每个版本交付完均必须产出统一口径的 `docs/tasks/<阶段>-delivery-report.md`；已完整归档 `m1` ~ `m4.2` 共 10 份全量交付报告，同时保留原始 Codex 后端任务/报告）
 - 前端 Monorepo（Gemini 负责）：
   - 共享层：`frontend/packages/shared/`（M4 新增 `types/local.ts`：`LocalTrackRecord`、`HybridPlaylistsState`、`StoragePathsInfo`、`ManagedToolsStatus`、`ToolInstallProgress` 及 `isLocalTrack`/`localTrackToTrackSummary` 统一轨道适配器）
@@ -18,7 +18,7 @@
 - 本机正式打包产物（`release/`，已 `.gitignore`；**强制归档规范**：所有桌面端正式 `.exe` 与安装包均按版本号放入 `release\vX.Y.Z\` 子目录，无对应版本文件夹则自动新建，根目录不再散放无版本号重复文件）：
   - `release\v0.4.2\Honey & Starlight_v0.4.2.exe`（9.85 MB，内置生产引导地址、登录页默认隐藏地址框、支持启动热迁移）
   - `release\v0.4.2\Honey & Starlight_v0.4.2_Setup.exe`（2.22 MB 中文 NSIS 安装包）
-  - `release\v0.4.2\Honey & Starlight Studio_v0.4.2.exe`（9.02 MB，含用户端服务器地址下发卡片）
+  - `release\v0.4.2\Honey & Starlight Studio_v0.4.2.exe`（9.11 MB，含用户端服务器地址下发卡片，已修复 `BUG-010` `custom-protocol` 打包）
   - 历史归档：`release\v0.1.0\` ~ `v0.4.1\`
 - 云端部署增量包目录（`deploy_tar_gz/`，已 `.gitignore`）：
   - `deploy_tar_gz\hachi-m1-deploy.tar.gz` ~ `hachi-m4-deploy.tar.gz`、`hachi-m4.2-deploy.tar.gz`（64.6 KB，含 M4 + M4.2 与 `0005` 自动迁移）

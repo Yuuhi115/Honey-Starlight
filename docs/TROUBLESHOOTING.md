@@ -6,6 +6,17 @@
 
 ---
 
+## BUG-010（M4.2 / 2026-12-19）：管理员端 `.exe` 打开报「嗯… 无法访问此页面，localhost 拒绝连接」
+
+- **影响范围**：Tauri v2 桌面端正式打包流程（本次出现在 `Honey & Starlight Studio_v0.4.2.exe`）
+- **错误现象**：双击打包好的 `Honey & Starlight Studio_v0.4.2.exe`，WebView2 白屏报错 `嗯… 无法访问此页面，localhost 拒绝连接`（试图访问 `http://localhost:1421`），未能加载内嵌的前端页面。
+- **根本原因**：打包 `admin` 时直接执行了裸 `cargo build --release`，**漏掉了 Tauri 的 `custom-protocol` feature**（见 `Cargo.toml`：`custom-protocol = ["tauri/custom-protocol"]`）。未开启 `custom-protocol` 时，Tauri 二进制仍处于开发模式，会去连接 `tauri.conf.json` 中的 `devUrl`（`http://localhost:1421`），而不会把 `../dist` 生产静态资源打包进 `.exe`（表现为文件体积少了约 100 KB）。
+- **修复方案**：
+  - 改用 `npx --yes @tauri-apps/cli@2 build --no-bundle`（自动执行 `npm run build` 并注入 `--features custom-protocol`）重新编译并覆盖 `release/v0.4.2/Honey & Starlight Studio_v0.4.2.exe`（用户端 `Honey & Starlight_v0.4.2.exe` 本来就走的 `tauri build`，不受影响）。
+- **防复发规范**：**严禁使用裸 `cargo build --release` 产出任何 Tauri 桌面端 `.exe`**！双端打包一律使用 `npx --yes @tauri-apps/cli@2 build`（绿色单文件加 `--no-bundle`），或在极端情况显式附加 `--features custom-protocol`。
+
+---
+
 ## BUG-009（M3.2 / 2026-12-19）：采集曲目 `release_date` 恒为空 & 草稿歌回空专辑会在用户端露出
 
 - **影响范围**：管理员端 `lib.rs` / `CrawlerPage.tsx`、后端 `catalog.py` / `admin.py`
