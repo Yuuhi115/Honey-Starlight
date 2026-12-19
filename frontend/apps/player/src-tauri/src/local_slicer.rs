@@ -3,7 +3,7 @@ use crate::local_library::{
     register_copied_audio, save_hybrid_to, save_tracks_to, LocalPlaylist, LocalTrackRecord,
 };
 use crate::storage::{ensure_and_allow_storage_dirs, new_hidden_cmd};
-use crate::tools_manager::{build_js_runtime_arg, detect_tools};
+use crate::tools_manager::{build_js_runtime_arg, detect_tools, ffmpeg_location_arg};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::{BufRead, BufReader};
@@ -144,7 +144,11 @@ fn parse_yt_percent(line: &str) -> Option<u8> {
     None
 }
 
-fn run_yt_dlp_lossy(mut cmd: Command, state: &LocalSliceProgressState) -> Result<(), String> {
+fn run_yt_dlp_lossy(
+    mut cmd: Command,
+    state: &LocalSliceProgressState,
+    download_label: &str,
+) -> Result<(), String> {
     cmd.env("PYTHONIOENCODING", "utf-8");
     cmd.env("PYTHONUTF8", "1");
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -163,7 +167,7 @@ fn run_yt_dlp_lossy(mut cmd: Command, state: &LocalSliceProgressState) -> Result
             }
             let text = String::from_utf8_lossy(&raw).trim().to_string();
             if let Some(pct) = parse_yt_percent(&text) {
-                state.update("download", pct, &format!("正在下载歌回音轨 ({pct}%)..."));
+                state.update("download", pct, &format!("正在下载{download_label} ({pct}%)..."));
             }
         }
     }
@@ -244,8 +248,6 @@ pub fn slice_stream_to_local_library(
         "bestaudio/best",
         "--newline",
         "--progress",
-        "--ffmpeg-location",
-        &tools.ffmpeg_path,
         "--write-info-json",
         "--write-thumbnail",
         "--convert-thumbnails",
@@ -253,6 +255,9 @@ pub fn slice_stream_to_local_library(
         "-o",
         &out_tpl.to_string_lossy(),
     ]);
+    if let Some(ff_loc) = ffmpeg_location_arg(&tools.ffmpeg_path) {
+        cmd.args(["--ffmpeg-location", &ff_loc]);
+    }
     if let Some(js_arg) = build_js_runtime_arg(&tools) {
         cmd.args(["--js-runtimes", &js_arg]);
     }
@@ -268,7 +273,7 @@ pub fn slice_stream_to_local_library(
     }
     cmd.arg(&url);
 
-    if let Err(err) = run_yt_dlp_lossy(cmd, progress) {
+    if let Err(err) = run_yt_dlp_lossy(cmd, progress, "歌回音轨") {
         let _ = fs::remove_dir_all(&job);
         progress.finish(false, &err);
         return Err(err);
@@ -467,8 +472,6 @@ pub fn crawl_single_to_local_library(
         "bestaudio/best",
         "--newline",
         "--progress",
-        "--ffmpeg-location",
-        &tools.ffmpeg_path,
         "--write-info-json",
         "--write-thumbnail",
         "--convert-thumbnails",
@@ -476,6 +479,9 @@ pub fn crawl_single_to_local_library(
         "-o",
         &out_tpl.to_string_lossy(),
     ]);
+    if let Some(ff_loc) = ffmpeg_location_arg(&tools.ffmpeg_path) {
+        cmd.args(["--ffmpeg-location", &ff_loc]);
+    }
     if let Some(js_arg) = build_js_runtime_arg(&tools) {
         cmd.args(["--js-runtimes", &js_arg]);
     }
@@ -491,7 +497,7 @@ pub fn crawl_single_to_local_library(
     }
     cmd.arg(&url);
 
-    if let Err(err) = run_yt_dlp_lossy(cmd, progress) {
+    if let Err(err) = run_yt_dlp_lossy(cmd, progress, "单曲音轨") {
         let _ = fs::remove_dir_all(&job);
         progress.finish(false, &err);
         return Err(err);

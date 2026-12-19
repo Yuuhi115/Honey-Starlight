@@ -77,6 +77,12 @@ function buildRows(raw: string): EditableSliceRow[] {
   }));
 }
 
+function extractErrMsg(err: unknown, fallback: string): string {
+  if (typeof err === "string" && err.trim()) return err.trim();
+  if (err instanceof Error && err.message.trim()) return err.message.trim();
+  return fallback;
+}
+
 const DEFAULT_SAMPLE = "05:12-09:40 曲名示例 / 原唱\n12:15-16:30 第二首示例 / 原唱";
 
 export const LocalSlicerTab: React.FC = () => {
@@ -203,9 +209,17 @@ export const LocalSlicerTab: React.FC = () => {
       await refreshLocalLibrary();
       notify(`已将「${res.track.title}」保存到本机曲库（可去本地歌词工作室配词）`, "success");
     } catch (err) {
-      notify(err instanceof Error ? err.message : "单曲获取失败", "error");
+      const msg = extractErrMsg(err, "单曲获取失败");
+      setSliceDetail(`失败：${msg}`);
+      setLogs((prev) => [...prev, `错误: ${msg}`]);
+      notify(msg, "error");
     } finally {
       window.clearInterval(timer);
+      const finalSnap = await getLocalSliceProgress().catch(() => null);
+      if (finalSnap && finalSnap.logs.length > 0) {
+        setLogs(finalSnap.logs);
+        if (finalSnap.detail) setSliceDetail(finalSnap.detail);
+      }
       setSlicing(false);
     }
   };
@@ -282,9 +296,17 @@ export const LocalSlicerTab: React.FC = () => {
         "success"
       );
     } catch (err) {
-      notify(err instanceof Error ? err.message : "本地切片失败", "error");
+      const msg = extractErrMsg(err, "本地切片失败");
+      setSliceDetail(`失败：${msg}`);
+      setLogs((prev) => [...prev, `错误: ${msg}`]);
+      notify(msg, "error");
     } finally {
       window.clearInterval(timer);
+      const finalSnap = await getLocalSliceProgress().catch(() => null);
+      if (finalSnap && finalSnap.logs.length > 0) {
+        setLogs(finalSnap.logs);
+        if (finalSnap.detail) setSliceDetail(finalSnap.detail);
+      }
       setSlicing(false);
     }
   };
@@ -339,11 +361,13 @@ export const LocalSlicerTab: React.FC = () => {
               label: "yt-dlp.exe",
               ok: toolsStatus?.yt_dlp_ok,
               info: toolsStatus?.yt_dlp_ok ? toolsStatus.yt_dlp_version : "未安装（无需 Python）",
+              path: toolsStatus?.yt_dlp_ok ? toolsStatus.yt_dlp_path : "",
             },
             {
               label: "ffmpeg / ffprobe",
               ok: toolsStatus?.ffmpeg_ok && toolsStatus?.ffprobe_ok,
               info: toolsStatus?.ffmpeg_ok ? "已就绪" : "未安装（静态单文件）",
+              path: toolsStatus?.ffmpeg_ok ? toolsStatus.ffmpeg_path : "",
             },
             {
               label: "JS 运行时（防 YouTube EJS 失败）",
@@ -351,10 +375,12 @@ export const LocalSlicerTab: React.FC = () => {
               info: toolsStatus?.js_runtime_ok
                 ? `${toolsStatus.js_runtime_kind} (${toolsStatus.js_runtime_version})`
                 : "未检测到 Node/Deno，一键安装将自动下载 deno.exe",
+              path: toolsStatus?.js_runtime_ok ? toolsStatus.js_runtime_path : "",
             },
           ].map((item) => (
             <div
               key={item.label}
+              title={item.path || undefined}
               className="flex items-start gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/70 p-2.5"
             >
               {item.ok ? (
@@ -365,6 +391,11 @@ export const LocalSlicerTab: React.FC = () => {
               <div className="min-w-0">
                 <p className="font-medium text-[var(--text-primary)]">{item.label}</p>
                 <p className="truncate text-[10px] text-[var(--text-secondary)]">{item.info}</p>
+                {item.path && (
+                  <p className="truncate font-mono text-[9px] text-[var(--text-secondary)]/75">
+                    {item.path}
+                  </p>
+                )}
               </div>
             </div>
           ))}

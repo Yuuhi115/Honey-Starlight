@@ -117,6 +117,46 @@ fn check_version(program: &str, arg: &str) -> (bool, String) {
     }
 }
 
+fn resolve_executable_path(cmd: &str) -> String {
+    let trimmed = cmd.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let p = Path::new(trimmed);
+    if p.is_absolute() || p.components().count() > 1 {
+        return trimmed.to_string();
+    }
+    if let Some(path_var) = std::env::var_os("PATH") {
+        let exts: &[&str] = if p.extension().is_some() {
+            &[""]
+        } else {
+            &[".exe", ".cmd", ".bat", ""]
+        };
+        for dir in std::env::split_paths(&path_var) {
+            for ext in exts {
+                let candidate = dir.join(format!("{trimmed}{ext}"));
+                if candidate.is_file() {
+                    return candidate.to_string_lossy().to_string();
+                }
+            }
+        }
+    }
+    trimmed.to_string()
+}
+
+pub fn ffmpeg_location_arg(ffmpeg_path: &str) -> Option<String> {
+    let trimmed = ffmpeg_path.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let resolved = resolve_executable_path(trimmed);
+    let p = Path::new(&resolved);
+    if (p.is_absolute() || p.components().count() > 1) && p.exists() {
+        return Some(resolved);
+    }
+    None
+}
+
 fn first_working(candidates: &[String], arg: &str) -> (bool, String, String) {
     for c in candidates {
         let trimmed = c.trim();
@@ -125,7 +165,7 @@ fn first_working(candidates: &[String], arg: &str) -> (bool, String, String) {
         }
         let (ok, ver) = check_version(trimmed, arg);
         if ok {
-            return (true, trimmed.to_string(), ver);
+            return (true, resolve_executable_path(trimmed), ver);
         }
     }
     let fallback = candidates

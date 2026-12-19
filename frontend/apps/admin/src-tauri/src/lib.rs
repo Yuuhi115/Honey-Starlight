@@ -91,8 +91,6 @@ async fn crawl_single_track(
             "--progress",
             "--js-runtimes",
             &js_runtime,
-            "--ffmpeg-location",
-            &ffmpeg_path,
             "--write-info-json",
             "--write-thumbnail",
             "--convert-thumbnails",
@@ -100,6 +98,9 @@ async fn crawl_single_track(
             "-o",
             &out_tpl.to_string_lossy(),
         ]);
+        if let Some(ff_loc) = tools_manager::ffmpeg_location_arg(&ffmpeg_path) {
+            cmd.args(["--ffmpeg-location", &ff_loc]);
+        }
         if let Some(ref proxy) = proxy_url {
             if !proxy.trim().is_empty() {
                 cmd.args(["--proxy", proxy.trim()]);
@@ -207,8 +208,6 @@ async fn slice_stream_tracks(
             "--progress",
             "--js-runtimes",
             &js_runtime,
-            "--ffmpeg-location",
-            &ffmpeg_path,
             "--write-info-json",
             "--write-thumbnail",
             "--convert-thumbnails",
@@ -216,6 +215,9 @@ async fn slice_stream_tracks(
             "-o",
             &out_tpl.to_string_lossy(),
         ]);
+        if let Some(ff_loc) = tools_manager::ffmpeg_location_arg(&ffmpeg_path) {
+            cmd.args(["--ffmpeg-location", &ff_loc]);
+        }
         if let Some(ref proxy) = proxy_url {
             if !proxy.trim().is_empty() {
                 cmd.args(["--proxy", proxy.trim()]);

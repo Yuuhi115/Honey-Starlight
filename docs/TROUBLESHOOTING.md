@@ -6,6 +6,24 @@
 
 ---
 
+## BUG-011（M4.2 / 2026-12-19）：本机工具位于系统 PATH（非 `tools` 目录）时采集下载 100% 后失败，且错误详情被吞
+
+- **影响范围**：用户端与管理员端 `tools_manager.rs`、`local_slicer.rs`、`admin/lib.rs`、`LocalSlicerTab.tsx`
+- **错误现象**：
+  1. 工具检测面板显示 `yt-dlp.exe`、`ffmpeg / ffprobe`、`node` 全部绿勾就绪，但单曲链接获取进度走到 `100%` 后直接弹出笼统提示「单曲获取失败」，日志框无报错详情；
+  2. 且单曲下载进度条文案错误显示为「正在下载歌回音轨」。
+- **根本原因（双因素叠加）**：
+  1. **裸命令名传给 `--ffmpeg-location`**：当 `ffmpeg.exe` 不在 `%LOCALAPPDATA%\Honey & Starlight\tools` 而是在系统 `PATH` 中时，`tools_manager::detect_tools()` 回退检测返回了裸字符串 `"ffmpeg"` 而非绝对路径；随后 `yt-dlp --ffmpeg-location ffmpeg` 将 `"ffmpeg"` 当作当前目录的相对路径 `./ffmpeg` 解析（不搜索 `PATH`），导致下载到 `100%` 进入封面转码 `--convert-thumbnails jpg` 时直接报找不到 ffmpeg 中断。
+  2. **前端吞掉 Tauri `string` 错误与末帧快照**：Tauri v2 `invoke()` reject 抛出的是纯 `string` 而非 `Error` 实例，`err instanceof Error` 恒为 `false` 导致真实报错被替换成兜底文案；且 `finally` 清除轮询定时器前未补拉最终一次 `getLocalSliceProgress()` 快照。
+- **修复方案**：
+  - 双端 `tools_manager.rs` 新增 `resolve_executable_path()` 与 `ffmpeg_location_arg()`：命中系统 `PATH` 时自动解析为真实绝对路径（如 `D:\...\ffmpeg.exe`）；仅当解析出已存在的路径时才向 `yt-dlp` 传递 `--ffmpeg-location`，否则省略以交由 `yt-dlp` 自动搜索 `PATH`。
+  - `LocalSlicerTab.tsx` 统一兼容 `string` / `Error` 错误提取、在 `finally` 补拉最终进度快照并展示详细报错，同时在工具状态卡片下方展示实际解析到的绝对路径；`local_slicer.rs` 区分单曲/歌回进度文案。
+- **防复发规范**：
+  1. 向 `yt-dlp` 等外部 CLI 传递 `--ffmpeg-location` 等路径参数时，**严禁传入裸命令名（如 `"ffmpeg"`）**，必须先解析为绝对路径；
+  2. Tauri 前端 `catch (err)` 必须同时兼容 `typeof err === "string"` 与 `err instanceof Error`。
+
+---
+
 ## BUG-010（M4.2 / 2026-12-19）：管理员端 `.exe` 打开报「嗯… 无法访问此页面，localhost 拒绝连接」
 
 - **影响范围**：Tauri v2 桌面端正式打包流程（本次出现在 `Honey & Starlight Studio_v0.4.2.exe`）
