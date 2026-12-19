@@ -46,7 +46,7 @@ def ensure_theme(db: DB):
 def theme_response(config: ClientThemeConfig):
     response = {name: getattr(config, name) for name in TEXT_AND_STYLE_FIELDS}
     response.update({name: asset_url(getattr(config, path)) for name, path in IMAGE_FIELDS.items()})
-    return {**response, "updated_at": utc_timestamp(config.updated_at)}
+    return {**response, "client_server_url": config.client_server_url, "updated_at": utc_timestamp(config.updated_at)}
 
 
 def resolve_image_url(root: Path, url: str | None) -> str | None:
@@ -81,6 +81,16 @@ def unreferenced_theme_images(db: DB, root: Path, paths: set[str]) -> list[str]:
         else:
             removable.append(path)
     return removable
+
+
+@router.get("/config/bootstrap")
+def get_bootstrap(db: DB):
+    row = db.execute(select(
+        ClientThemeConfig.client_server_url, ClientThemeConfig.updated_at
+    ).where(ClientThemeConfig.id == THEME_ID)).one_or_none()
+    if row is None:
+        return {"client_server_url": None, "updated_at": None}
+    return {"client_server_url": row.client_server_url, "updated_at": utc_timestamp(row.updated_at)}
 
 
 @router.get("/config/client-theme")

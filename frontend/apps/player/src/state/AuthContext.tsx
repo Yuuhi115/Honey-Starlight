@@ -9,6 +9,17 @@ import {
 
 const STORAGE_KEY = "hs_player_auth_v1";
 const SERVER_URL_KEY = "hs_player_server_url_v1";
+const RAW_ENV_SERVER_URL = (import.meta.env.VITE_DEFAULT_SERVER_URL as string | undefined) ?? "";
+export const DEFAULT_BOOTSTRAP_SERVER_URL = normalizeBaseUrl(
+  RAW_ENV_SERVER_URL.trim() || "http://127.0.0.1:8000"
+);
+
+export interface BootstrapSyncResult {
+  migrated: boolean;
+  serverUrl: string;
+  remoteServerUrl: string | null;
+  message: string;
+}
 
 interface PersistedAuth {
   user: UserProfile | null;
@@ -20,7 +31,10 @@ interface PersistedAuth {
 interface AuthContextValue {
   api: ApiClient;
   serverUrl: string;
+  defaultServerUrl: string;
   setServerUrl: (url: string) => void;
+  resetServerUrl: () => void;
+  syncBootstrapServerUrl: () => Promise<BootstrapSyncResult>;
   user: UserProfile | null;
   isAuthenticated: boolean;
   isOffline: boolean;
@@ -49,9 +63,10 @@ function loadPersistedAuth(): PersistedAuth {
 }
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [serverUrl, setServerUrlState] = useState<string>(
-    () => localStorage.getItem(SERVER_URL_KEY) || "http://127.0.0.1:8000"
-  );
+  const [serverUrl, setServerUrlState] = useState<string>(() => {
+    const saved = localStorage.getItem(SERVER_URL_KEY);
+    return saved ? normalizeBaseUrl(saved) : DEFAULT_BOOTSTRAP_SERVER_URL;
+  });
   const initial = useMemo(() => loadPersistedAuth(), []);
   const [user, setUser] = useState<UserProfile | null>(initial.user);
   const [tokens, setTokens] = useState({
@@ -83,8 +98,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const setServerUrl = useCallback((url: string) => {
     const normalized = normalizeBaseUrl(url);
+    serverUrlRef.current = normalized;
     setServerUrlState(normalized);
     localStorage.setItem(SERVER_URL_KEY, normalized);
+  }, []);
+
+  const resetServerUrl = useCallback(() => {
+    serverUrlRef.current = DEFAULT_BOOTSTRAP_SERVER_URL;
+    setServerUrlState(DEFAULT_BOOTSTRAP_SERVER_URL);
+    localStorage.removeItem(SERVER_URL_KEY);
   }, []);
 
   const api = useMemo(
@@ -169,12 +191,55 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     persist(me, tokensRef.current);
   }, [api, persist]);
 
+  const syncBootstrapServerUrl = useCallback(async (): Promise<BootstrapSyncResult> => {
+    const current = serverUrlRef.current;
+    const cfg = await api.getBootstrapConfig(current);
+    const remoteRaw = cfg.client_server_url?.trim() || null;
+    if (!remoteRaw) {
+      return {
+        migrated: false,
+        serverUrl: current,
+        remoteServerUrl: null,
+        message: "服务端未配置热迁移地址，继续使用当前连接",
+      };
+    }
+    const candidate = normalizeBaseUrl(remoteRaw);
+    if (candidate === current) {
+      return {
+        migrated: false,
+        serverUrl: current,
+        remoteServerUrl: candidate,
+        message: "当前已是管理端下发的最新服务器地址",
+      };
+    }
+    // Probe target /api/v1/health before migrating so an unreachable config never locks users out.
+    await api.checkHealth(candidate);
+    setServerUrl(candidate);
+    return {
+      migrated: true,
+      serverUrl: candidate,
+      remoteServerUrl: candidate,
+      message: "已自动同步切换至管理端下发的新服务器地址",
+    };
+  }, [api, setServerUrl]);
+
+  useEffect(() => {
+    void syncBootstrapServerUrl().catch(() => {
+      // Silent fail-safe on cold start (offline or unreachable)
+    });
+    // Only check once on initial launch; subsequent manual syncs happen via explicit actions.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   return (
     <AuthContext.Provider
       value={{
         api,
         serverUrl,
+        defaultServerUrl: DEFAULT_BOOTSTRAP_SERVER_URL,
         setServerUrl,
+        resetServerUrl,
+        syncBootstrapServerUrl,
         user,
         isAuthenticated: Boolean(user && tokens.accessToken),
         isOffline,

@@ -18,6 +18,7 @@ const DEFAULT_THEME: ClientThemeConfig = {
   backdrop_opacity: 0.35,
   accent_honey_dark: "#F5B041",
   accent_honey_light: "#D48817",
+  client_server_url: null,
   updated_at: null,
 };
 

@@ -1,7 +1,7 @@
 # Honey & Starlight — 前后端接口契约（API_CONTRACT）
 
-- **文档版本**：v1.4（对应产品 `v0.4.1`）
-- **接口前缀**：`/api/v1`（健康检查 `/api/v1/health` 公开，其余除登录/注册外均需鉴权）
+- **文档版本**：v1.5（对应产品 `v0.4.2`）
+- **接口前缀**：`/api/v1`（健康检查 `/api/v1/health` 与引导配置 `/api/v1/config/bootstrap` 公开，其余除登录/注册外均需鉴权）
 - **通信协议**：HTTP/JSON（`Content-Type: application/json; charset=utf-8`），文件上传使用 `multipart/form-data`，时间格式统一 ISO 8601 UTC（如 `2026-12-17T00:00:00Z`），主键统一使用 `UUID` 字符串（或明确指定的短 ID）。
 - **里程碑标注**：每个模块明确标注 `[M1]` / `[M2]` / `[M3]` / `[M4]`，严格按阶段实现与验收。
 
@@ -219,13 +219,15 @@
   "backdrop_opacity": 0.35,
   "accent_honey_dark": "#F5B041",
   "accent_honey_light": "#D48817",
+  "client_server_url": "http://203.0.113.10:8000",
   "updated_at": "2026-12-17T00:00:00Z"
 }
 ```
 
 ### 接口清单
-- `GET /api/v1/config/client-theme`（需鉴权）：用户端与管理员端拉取当前生效主题与背景配置。图片 URL 为相对路径 `/api/v1/media/assets/...`（或 `null` 表示回退默认渐变），前端渲染时附加 `?ticket=<media_ticket>`。
-- `PUT /api/v1/admin/config/client-theme`（仅管理员）：更新文案、`hero_image_url`、`hero_overlay_color`（`"dark" | "cream"`，默认 `"dark"`）、`hero_overlay_opacity`（`0.0~0.9`，默认 `0.45`）、`backdrop_image_dark_url`、`backdrop_image_light_url`（图片均可传 `null` 清空恢复默认）、模糊度（`0~40`）、透明度（`0.0~0.9`）与深/浅模式强调色。
+- `GET /api/v1/config/bootstrap`（`[M4.2]`，**公开无需鉴权**）：用户端冷启动热迁移引导接口，不暴露任何隐私字段，仅返回 `{ "client_server_url": "http://..." | null, "updated_at": "iso8601" | null }`。用户端启动时静默请求当前服务器的该接口，若返回非空新地址且对新地址探测 `GET /api/v1/health` 成功，则自动持久化切换至新地址。
+- `GET /api/v1/config/client-theme`（需鉴权）：用户端与管理员端拉取当前生效主题、背景与 `client_server_url` 配置。图片 URL 为相对路径 `/api/v1/media/assets/...`（或 `null` 表示回退默认渐变），前端渲染时附加 `?ticket=<media_ticket>`。
+- `PUT /api/v1/admin/config/client-theme`（仅管理员）：更新文案、`hero_image_url`、`hero_overlay_color`（`"dark" | "cream"`，默认 `"dark"`）、`hero_overlay_opacity`（`0.0~0.9`，默认 `0.45`）、`backdrop_image_dark_url`、`backdrop_image_light_url`（图片均可传 `null` 清空恢复默认）、模糊度（`0~40`）、透明度（`0.0~0.9`）、深/浅模式强调色，以及 `client_server_url`（`[M4.2]`，可传 `null` 或空串清空；非空时必须为合法 `http://` 或 `https://` URL 且含有效主机名，≤ 255 字符，后端自动去除首尾空白及末尾多余斜杠 `/`）。
 - `POST /api/v1/admin/assets/upload`（仅管理员，`multipart/form-data`）：
   - 字段：`kind`（`"backdrop_dark"` | `"backdrop_light"` | `"backdrop"` | `"hero"` | `"album_cover"` | `"track_cover"`），`file`（PNG/JPG/WebP，≤ 10MB）。
   - 服务端使用 Pillow 自动生成优化后的 WebP（封面额外生成缩略图 `thumb_*.webp` 与高清图 `full_*.jpg`），返回 `{ "asset_url": "...", "thumb_url": "...", "full_url": "..." }`（非封面素材 `thumb_url` / `full_url` 可为 `null` 或同 `asset_url`）。

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
-import type { AssetUploadKind, AssetUploadResponse, ClientThemeConfig } from "@honey-starlight/shared";
-import { ImagePlus, Moon, Palette, RotateCcw, Save, Sun, Trash2 } from "lucide-react";
+import { normalizeBaseUrl, type AssetUploadKind, type AssetUploadResponse, type ClientThemeConfig } from "@honey-starlight/shared";
+import { CheckCircle2, Globe, ImagePlus, Moon, Palette, RotateCcw, Save, ShieldCheck, Sun, Trash2 } from "lucide-react";
 import { useAdminAuth } from "../state/AdminAuthContext";
 import { useToast } from "../state/ToastContext";
 
@@ -17,23 +17,29 @@ const DEFAULT_CONFIG: ClientThemeConfig = {
   backdrop_opacity: 0.35,
   accent_honey_dark: "#F5B041",
   accent_honey_light: "#D48817",
+  client_server_url: null,
   updated_at: null,
 };
 
 export const ThemeConfigPage: React.FC = () => {
-  const { api } = useAdminAuth();
+  const { api, serverUrl: adminServerUrl } = useAdminAuth();
   const { notify } = useToast();
   const [cfg, setCfg] = useState<ClientThemeConfig>(DEFAULT_CONFIG);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState<string | null>(null);
   const [previewMode, setPreviewMode] = useState<"dark" | "light">("dark");
+  const [clientServerInput, setClientServerInput] = useState("");
+  const [probingServer, setProbingServer] = useState(false);
+  const [savingServerUrl, setSavingServerUrl] = useState(false);
+  const [serverProbeText, setServerProbeText] = useState<string | null>(null);
 
   useEffect(() => {
     void (async () => {
       try {
         const data = await api.get<ClientThemeConfig>("/api/v1/config/client-theme");
         setCfg(data);
+        setClientServerInput(data.client_server_url ?? "");
       } catch (err) {
         notify(err instanceof Error ? err.message : "加载外观配置失败", "error");
       } finally {
@@ -41,6 +47,66 @@ export const ThemeConfigPage: React.FC = () => {
       }
     })();
   }, [api, notify]);
+
+  const handleProbeClientServer = async () => {
+    const trimmed = clientServerInput.trim();
+    if (!trimmed) {
+      setServerProbeText("当前为空（清空后用户端将保持内置默认引导地址）");
+      return;
+    }
+    const target = normalizeBaseUrl(trimmed);
+    setClientServerInput(target);
+    setProbingServer(true);
+    setServerProbeText(null);
+    try {
+      const { health, latencyMs } = await api.checkHealth(target);
+      setServerProbeText(`连通性校验通过 · ${health.app} v${health.version}（延迟 ${latencyMs} ms）`);
+      notify("目标服务器地址连通性测试通过", "success");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "目标服务器不可达";
+      setServerProbeText(`检测失败：${msg}`);
+      notify(msg, "error");
+    } finally {
+      setProbingServer(false);
+    }
+  };
+
+  const handleSaveClientServerUrl = async (clearOverride = false) => {
+    const trimmed = clearOverride ? "" : clientServerInput.trim();
+    setSavingServerUrl(true);
+    setServerProbeText(null);
+    try {
+      let nextUrl: string | null = null;
+      if (trimmed) {
+        const target = normalizeBaseUrl(trimmed);
+        setClientServerInput(target);
+        // Mandatory anti-lockout guard: verify /api/v1/health before persisting to DB
+        const { health, latencyMs } = await api.checkHealth(target);
+        setServerProbeText(`已通过连通性校验 · ${health.app} v${health.version}（${latencyMs} ms）`);
+        nextUrl = target;
+      }
+      const saved = await api.put<ClientThemeConfig>("/api/v1/admin/config/client-theme", {
+        client_server_url: nextUrl,
+      });
+      setCfg(saved);
+      setClientServerInput(saved.client_server_url ?? "");
+      notify(
+        nextUrl
+          ? "用户端服务器地址已校验入库，用户端下次启动将自动热迁移生效"
+          : "已清空下发地址，用户端将沿用内置默认引导地址",
+        "success"
+      );
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? `下发已中止（防锁死保护）：${err.message}`
+          : "目标地址无法连通或格式不合法，已中止下发";
+      setServerProbeText(msg);
+      notify(msg, "error");
+    } finally {
+      setSavingServerUrl(false);
+    }
+  };
 
   const handleUpload = async (
     kind: Extract<AssetUploadKind, "hero" | "backdrop_dark" | "backdrop_light">,
@@ -171,7 +237,16 @@ export const ThemeConfigPage: React.FC = () => {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <button type="button" onClick={() => setCfg(DEFAULT_CONFIG)} className="flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+          <button
+            type="button"
+            onClick={() =>
+              setCfg((prev) => ({
+                ...DEFAULT_CONFIG,
+                client_server_url: prev.client_server_url,
+              }))
+            }
+            className="flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+          >
             <RotateCcw size={13} /> 还原默认表单
           </button>
           <button type="button" disabled={saving} onClick={() => void handleSave()} className="flex items-center gap-1.5 rounded-xl bg-[var(--accent-honey)] px-4 py-2 text-xs font-semibold text-[#120d05] disabled:opacity-50">
@@ -179,6 +254,72 @@ export const ThemeConfigPage: React.FC = () => {
           </button>
         </div>
       </div>
+
+      <section className="hs-glass space-y-3 rounded-2xl border border-[var(--accent-star)]/25 p-5">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
+              <Globe size={15} className="text-[var(--accent-star)]" />
+              用户端服务器地址下发（热迁移配置）
+            </h2>
+            <p className="mt-1 text-[11px] text-[var(--text-secondary)]">
+              写入数据库后，用户端启动时会自动访问 <code className="font-mono">/api/v1/config/bootstrap</code> 并在新地址健康检查通过后静默切换。保存前会强制测试连通性，防止填错地址锁死用户端。
+            </p>
+          </div>
+          <span className="inline-flex items-center gap-1 rounded-full border border-[var(--status-success)]/30 bg-[var(--status-success)]/10 px-2.5 py-1 text-[10px] text-[var(--status-success)]">
+            <ShieldCheck size={12} /> 强制连通校验保护
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            value={clientServerInput}
+            onChange={(e) => setClientServerInput(e.target.value)}
+            placeholder={`留空沿用内置默认地址，例如 ${adminServerUrl}`}
+            className="min-w-[260px] flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-star)]"
+          />
+          <button
+            type="button"
+            disabled={probingServer || savingServerUrl}
+            onClick={() => void handleProbeClientServer()}
+            className="rounded-xl border border-[var(--border-strong)] px-3 py-2 text-xs text-[var(--text-primary)] hover:border-[var(--accent-star)] disabled:opacity-50"
+          >
+            {probingServer ? "检测中..." : "测试目标连通"}
+          </button>
+          <button
+            type="button"
+            disabled={savingServerUrl || probingServer}
+            onClick={() => void handleSaveClientServerUrl(false)}
+            className="flex items-center gap-1.5 rounded-xl bg-[var(--accent-star)] px-3.5 py-2 text-xs font-semibold text-[#0b1020] disabled:opacity-50"
+          >
+            <Save size={13} /> {savingServerUrl ? "校验并下发中..." : "校验并下发"}
+          </button>
+          {cfg.client_server_url && (
+            <button
+              type="button"
+              disabled={savingServerUrl}
+              onClick={() => void handleSaveClientServerUrl(true)}
+              className="rounded-xl border border-[var(--status-danger)]/40 px-3 py-2 text-xs text-[var(--status-danger)] hover:bg-[var(--status-danger)]/10 disabled:opacity-50"
+            >
+              清空下发
+            </button>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-secondary)]">
+          <span>
+            当前数据库生效值：
+            <code className="ml-1 font-mono text-[var(--text-primary)]">
+              {cfg.client_server_url ?? "（未设置，使用用户端内置引导地址）"}
+            </code>
+          </span>
+          {serverProbeText && (
+            <span className="flex items-center gap-1 text-[var(--accent-honey)]">
+              <CheckCircle2 size={12} /> {serverProbeText}
+            </span>
+          )}
+        </div>
+      </section>
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-5">
         <div className="hs-glass space-y-4 rounded-2xl p-5 xl:col-span-3">

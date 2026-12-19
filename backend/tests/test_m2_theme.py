@@ -40,6 +40,7 @@ def test_config_defaults_and_permissions(client, app, admin, user, cover):
         "hero_overlay_color": "dark", "hero_overlay_opacity": 0.45,
         "backdrop_blur_px": 18, "backdrop_opacity": 0.35,
         "accent_honey_dark": "#F5B041", "accent_honey_light": "#D48817",
+        "client_server_url": None,
     }
 
 

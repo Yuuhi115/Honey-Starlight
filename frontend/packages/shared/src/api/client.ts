@@ -1,4 +1,9 @@
-import type { ApiErrorBody, HealthResponse, RefreshResponse } from "../types/api";
+import type {
+  ApiErrorBody,
+  ClientBootstrapConfig,
+  HealthResponse,
+  RefreshResponse,
+} from "../types/api";
 
 export class ApiClientError extends Error {
   readonly status: number;
@@ -94,6 +99,28 @@ export class ApiClient {
     }
     const health = (await res.json()) as HealthResponse;
     return { health, latencyMs };
+  }
+
+  async getBootstrapConfig(overrideBaseUrl?: string, timeoutMs = 6000): Promise<ClientBootstrapConfig> {
+    const target = normalizeBaseUrl(overrideBaseUrl ?? this.baseUrl);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(`${target}/api/v1/config/bootstrap`, {
+        method: "GET",
+        headers: { Accept: "application/json" },
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        throw new ApiClientError(res.status, "BOOTSTRAP_FAILED", `读取引导配置失败 (${res.status})`);
+      }
+      return (await res.json()) as ClientBootstrapConfig;
+    } catch (err) {
+      if (err instanceof ApiClientError) throw err;
+      throw new ApiClientError(0, "NETWORK_ERROR", "无法连接服务器获取引导配置");
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   async ensureFreshToken(minRemainingSec = 300): Promise<boolean> {

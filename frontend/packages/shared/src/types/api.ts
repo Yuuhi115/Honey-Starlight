@@ -217,6 +217,12 @@ export interface ClientThemeConfig {
   backdrop_opacity: number;
   accent_honey_dark: string;
   accent_honey_light: string;
+  client_server_url: string | null;
+  updated_at: string | null;
+}
+
+export interface ClientBootstrapConfig {
+  client_server_url: string | null;
   updated_at: string | null;
 }
 

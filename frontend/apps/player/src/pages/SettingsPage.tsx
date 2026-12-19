@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import type { CachePolicy, MotionLevel, ThemeMode, UserProfile } from "@honey-starlight/shared";
-import { CheckCircle2, FolderOpen, Globe, HardDrive, LogOut, RefreshCw, RotateCcw, Save } from "lucide-react";
+import { CheckCircle2, ChevronDown, ChevronUp, FolderOpen, Globe, HardDrive, LogOut, RefreshCw, RotateCcw, Save } from "lucide-react";
 import { openDirectoryInExplorer, pickDirectoryDialog } from "../lib/localDesktop";
 import { useAuth } from "../state/AuthContext";
 import { useLocalLibrary } from "../state/LocalLibraryContext";
@@ -9,17 +9,45 @@ import { useSettings } from "../state/SettingsContext";
 import { useToast } from "../state/ToastContext";
 
 export const SettingsPage: React.FC = () => {
-  const { api, user, setUser, serverUrl, setServerUrl, logout } = useAuth();
+  const { api, user, setUser, serverUrl, setServerUrl, resetServerUrl, syncBootstrapServerUrl, logout } = useAuth();
   const { settings, updateSettings } = useSettings();
   const { desktopReady, storagePaths, updateStoragePaths, resetStoragePath } = useLocalLibrary();
   const { refreshRemoteTheme } = useRemoteTheme();
   const { notify } = useToast();
 
   const [urlInput, setUrlInput] = useState(serverUrl);
+  const [showAdvancedServer, setShowAdvancedServer] = useState(false);
+  const [connStatus, setConnStatus] = useState<"checking" | "ok" | "error">("checking");
+  const [connDetail, setConnDetail] = useState<string>("正在检测云端连接...");
+  const [syncingBootstrap, setSyncingBootstrap] = useState(false);
   const [libDirInput, setLibDirInput] = useState("");
   const [toolsDirInput, setToolsDirInput] = useState("");
   const [cacheDirInput, setCacheDirInput] = useState("");
   const [savingPaths, setSavingPaths] = useState(false);
+
+  useEffect(() => {
+    setUrlInput(serverUrl);
+  }, [serverUrl]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setConnStatus("checking");
+    void api
+      .checkHealth(serverUrl)
+      .then(({ health, latencyMs }) => {
+        if (cancelled) return;
+        setConnStatus("ok");
+        setConnDetail(`连接正常 · v${health.version}（延迟 ${latencyMs} ms）`);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setConnStatus("error");
+        setConnDetail("无法连接到云端服务，请检查网络或展开高级设置");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [api, serverUrl]);
 
   useEffect(() => {
     if (!storagePaths) return;
@@ -34,14 +62,36 @@ export const SettingsPage: React.FC = () => {
 
   const handleSaveServer = async () => {
     setServerUrl(urlInput);
+    setConnStatus("checking");
     try {
       const { health, latencyMs } = await api.checkHealth(urlInput);
-      setHealthResult(`连接正常 · ${health.app} v${health.version} (${latencyMs}ms)`);
+      const summary = `连接正常 · ${health.app} v${health.version} (${latencyMs}ms)`;
+      setConnStatus("ok");
+      setConnDetail(summary);
+      setHealthResult(summary);
       notify("服务器地址已保存并校验连通", "success");
     } catch (err) {
       const msg = err instanceof Error ? err.message : "无法连接到目标服务器";
+      setConnStatus("error");
+      setConnDetail(msg);
       setHealthResult(msg);
       notify(msg, "error");
+    }
+  };
+
+  const handleSyncBootstrap = async () => {
+    setSyncingBootstrap(true);
+    try {
+      const res = await syncBootstrapServerUrl();
+      setUrlInput(res.serverUrl);
+      setHealthResult(res.message);
+      notify(res.message, res.migrated ? "success" : "info");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "拉取管理端下发地址失败";
+      setHealthResult(msg);
+      notify(msg, "error");
+    } finally {
+      setSyncingBootstrap(false);
     }
   };
 
@@ -352,28 +402,89 @@ export const SettingsPage: React.FC = () => {
       )}
 
       <section className="hs-glass space-y-3 rounded-2xl p-5 text-xs">
-        <h2 className="flex items-center gap-1.5 text-sm font-semibold text-[var(--text-primary)]">
-          <Globe size={15} className="text-[var(--accent-star)]" /> 服务器连接地址
-        </h2>
-        <div className="flex gap-2">
-          <input
-            value={urlInput}
-            onChange={(e) => setUrlInput(e.target.value)}
-            placeholder="http://<公网IP>:8000"
-            className="flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-[var(--text-primary)] outline-none"
-          />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <Globe size={15} className="text-[var(--accent-star)]" />
+            <div>
+              <h2 className="text-sm font-semibold text-[var(--text-primary)]">云端服务连接</h2>
+              <p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)]">
+                <span
+                  className={`inline-block h-2 w-2 rounded-full ${
+                    connStatus === "ok"
+                      ? "bg-[var(--status-success)]"
+                      : connStatus === "error"
+                        ? "bg-[var(--status-danger)]"
+                        : "bg-[var(--accent-honey)]"
+                  }`}
+                />
+                {connDetail}
+              </p>
+            </div>
+          </div>
           <button
             type="button"
-            onClick={() => void handleSaveServer()}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent-honey)] px-4 py-2 font-semibold text-[#0b1020]"
+            onClick={() => setShowAdvancedServer((v) => !v)}
+            className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5 text-[11px] text-[var(--text-secondary)] transition hover:border-[var(--accent-honey)] hover:text-[var(--text-primary)]"
           >
-            <Save size={13} /> 保存并测试
+            {showAdvancedServer ? (
+              <>
+                <ChevronUp size={13} /> 收起高级设置
+              </>
+            ) : (
+              <>
+                <ChevronDown size={13} /> 展开高级设置
+              </>
+            )}
           </button>
         </div>
-        {healthResult && (
-          <p className="flex items-center gap-1.5 text-[11px] text-[var(--status-success)]">
-            <CheckCircle2 size={13} /> {healthResult}
-          </p>
+
+        {showAdvancedServer && (
+          <div className="space-y-2.5 border-t border-[var(--border-subtle)] pt-3">
+            <p className="text-[11px] text-[var(--text-secondary)]">
+              服务器地址由管理端统一维护并支持启动自动同步，一般无需手动修改；仅在服务器迁移断连或本地联调时使用。
+            </p>
+            <div className="flex gap-2">
+              <input
+                value={urlInput}
+                onChange={(e) => setUrlInput(e.target.value)}
+                placeholder="http://<公网IP>:8000"
+                className="flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 font-mono text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-honey)]"
+              />
+              <button
+                type="button"
+                onClick={() => void handleSaveServer()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent-honey)] px-4 py-2 font-semibold text-[#0b1020]"
+              >
+                <Save size={13} /> 保存并测试
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={syncingBootstrap}
+                onClick={() => void handleSyncBootstrap()}
+                className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-strong)] px-2.5 py-1 text-[11px] text-[var(--accent-star)] hover:border-[var(--accent-star)] disabled:opacity-50"
+              >
+                <RefreshCw size={11} /> {syncingBootstrap ? "同步中..." : "同步管理端下发地址"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  resetServerUrl();
+                  setHealthResult(null);
+                  notify("已恢复默认引导服务器地址", "info");
+                }}
+                className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1 text-[11px] text-[var(--text-secondary)] hover:text-[var(--accent-honey)]"
+              >
+                <RotateCcw size={11} /> 恢复默认引导地址
+              </button>
+            </div>
+            {healthResult && (
+              <p className="flex items-center gap-1.5 text-[11px] text-[var(--status-success)]">
+                <CheckCircle2 size={13} /> {healthResult}
+              </p>
+            )}
+          </div>
         )}
       </section>
 

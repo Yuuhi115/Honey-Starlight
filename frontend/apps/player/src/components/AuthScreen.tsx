@@ -1,15 +1,17 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { ApiClientError, HoneyStarLoader } from "@honey-starlight/shared";
-import { CheckCircle2, Globe, KeyRound, Mail, Sparkles, User } from "lucide-react";
+import { CheckCircle2, Globe, KeyRound, Mail, RefreshCw, RotateCcw, Sparkles, User } from "lucide-react";
 import { useAuth } from "../state/AuthContext";
 import { useToast } from "../state/ToastContext";
 
 export const AuthScreen: React.FC = () => {
-  const { api, serverUrl, setServerUrl, login, register } = useAuth();
+  const { api, serverUrl, setServerUrl, resetServerUrl, syncBootstrapServerUrl, login, register } = useAuth();
   const { notify } = useToast();
 
   const [mode, setMode] = useState<"login" | "register">("login");
   const [urlInput, setUrlInput] = useState(serverUrl);
+  const [showAdvancedServer, setShowAdvancedServer] = useState(false);
+  const [isNetworkFailure, setIsNetworkFailure] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [nickname, setNickname] = useState("");
@@ -18,6 +20,28 @@ export const AuthScreen: React.FC = () => {
   const [checking, setChecking] = useState(false);
   const [healthText, setHealthText] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const logoTapRef = useRef<{ count: number; lastMs: number }>({ count: 0, lastMs: 0 });
+
+  useEffect(() => {
+    setUrlInput(serverUrl);
+  }, [serverUrl]);
+
+  const handleLogoTap = () => {
+    const now = Date.now();
+    if (now - logoTapRef.current.lastMs > 2500) {
+      logoTapRef.current = { count: 1, lastMs: now };
+    } else {
+      logoTapRef.current = { count: logoTapRef.current.count + 1, lastMs: now };
+    }
+    if (logoTapRef.current.count >= 5) {
+      logoTapRef.current = { count: 0, lastMs: 0 };
+      setShowAdvancedServer((prev) => {
+        const next = !prev;
+        notify(next ? "已展开高级连接设置（应急入口）" : "已收起高级连接设置", "info");
+        return next;
+      });
+    }
+  };
 
   const handleCheckServer = async () => {
     setChecking(true);
@@ -26,10 +50,29 @@ export const AuthScreen: React.FC = () => {
     try {
       setServerUrl(urlInput);
       const { health, latencyMs } = await api.checkHealth(urlInput);
+      setIsNetworkFailure(false);
       setHealthText(`已连接 ${health.app} v${health.version}（延迟 ${latencyMs} ms）`);
       notify("服务器连通性检测成功", "success");
     } catch (err) {
       const msg = err instanceof Error ? err.message : "连接服务器失败";
+      setErrorMsg(msg);
+      setIsNetworkFailure(true);
+      notify(msg, "error");
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  const handleSyncBootstrap = async () => {
+    setChecking(true);
+    setHealthText(null);
+    try {
+      const res = await syncBootstrapServerUrl();
+      setUrlInput(res.serverUrl);
+      setHealthText(res.message);
+      notify(res.message, res.migrated ? "success" : "info");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "拉取管理端下发地址失败";
       setErrorMsg(msg);
       notify(msg, "error");
     } finally {
@@ -40,7 +83,10 @@ export const AuthScreen: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
-    setServerUrl(urlInput);
+    setIsNetworkFailure(false);
+    if (showAdvancedServer && urlInput.trim()) {
+      setServerUrl(urlInput);
+    }
     setLoading(true);
     try {
       if (mode === "login") {
@@ -56,6 +102,8 @@ export const AuthScreen: React.FC = () => {
         notify("注册成功，已自动登录", "success");
       }
     } catch (err) {
+      const isNet = err instanceof ApiClientError && (err.status === 0 || err.code === "NETWORK_ERROR");
+      setIsNetworkFailure(isNet);
       const msg = err instanceof ApiClientError ? err.message : "认证失败，请重试";
       setErrorMsg(msg);
     } finally {
@@ -68,9 +116,14 @@ export const AuthScreen: React.FC = () => {
       <div className="hs-grain-overlay" />
       <div className="hs-glass relative z-10 w-full max-w-md rounded-3xl p-8 shadow-[var(--shadow-glass)]">
         <div className="mb-6 flex flex-col items-center text-center">
-          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--accent-honey-soft)] text-[var(--accent-honey)]">
+          <button
+            type="button"
+            onClick={handleLogoTap}
+            className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--accent-honey-soft)] text-[var(--accent-honey)] transition active:scale-95"
+            aria-label="Honey & Starlight"
+          >
             <Sparkles size={24} />
-          </div>
+          </button>
           <h1 className="text-xl font-semibold tracking-wide text-[var(--text-primary)]">
             Honey &amp; Starlight
           </h1>
@@ -172,8 +225,17 @@ export const AuthScreen: React.FC = () => {
           </label>
 
           {errorMsg && (
-            <div className="rounded-xl border border-[var(--status-danger)]/40 bg-[var(--status-danger)]/10 px-3 py-2 text-xs text-[var(--status-danger)]">
-              {errorMsg}
+            <div className="space-y-1.5 rounded-xl border border-[var(--status-danger)]/40 bg-[var(--status-danger)]/10 px-3 py-2 text-xs text-[var(--status-danger)]">
+              <p>{errorMsg}</p>
+              {isNetworkFailure && !showAdvancedServer && (
+                <button
+                  type="button"
+                  onClick={() => setShowAdvancedServer(true)}
+                  className="underline decoration-dotted underline-offset-2 opacity-90 hover:opacity-100"
+                >
+                  连接异常？展开手动修改服务器地址
+                </button>
+              )}
             </div>
           )}
 
@@ -186,32 +248,65 @@ export const AuthScreen: React.FC = () => {
           </button>
         </form>
 
-        <div className="mt-6 border-t border-[var(--border-subtle)] pt-4">
-          <span className="mb-1.5 flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
-            <Globe size={13} /> 自定义服务器地址（本地联调 / 公网 IP）
-          </span>
-          <div className="flex gap-2">
-            <input
-              value={urlInput}
-              onChange={(e) => setUrlInput(e.target.value)}
-              placeholder="http://127.0.0.1:8000"
-              className="flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-star)]"
-            />
-            <button
-              type="button"
-              disabled={checking}
-              onClick={handleCheckServer}
-              className="rounded-xl border border-[var(--border-strong)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] transition hover:border-[var(--accent-honey)] hover:text-[var(--accent-honey)] disabled:opacity-50"
-            >
-              {checking ? "检测中..." : "测试连通"}
-            </button>
+        {showAdvancedServer && (
+          <div className="mt-6 border-t border-[var(--border-subtle)] pt-4">
+            <div className="mb-1.5 flex items-center justify-between text-xs text-[var(--text-secondary)]">
+              <span className="flex items-center gap-1.5">
+                <Globe size={13} /> 高级连接设置（应急修改服务器地址）
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowAdvancedServer(false)}
+                className="text-[11px] hover:text-[var(--text-primary)]"
+              >
+                收起
+              </button>
+            </div>
+            <div className="flex gap-2">
+              <input
+                value={urlInput}
+                onChange={(e) => setUrlInput(e.target.value)}
+                placeholder="http://<公网IP>:8000"
+                className="flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-star)]"
+              />
+              <button
+                type="button"
+                disabled={checking}
+                onClick={handleCheckServer}
+                className="rounded-xl border border-[var(--border-strong)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] transition hover:border-[var(--accent-honey)] hover:text-[var(--accent-honey)] disabled:opacity-50"
+              >
+                {checking ? "检测中..." : "测试连通"}
+              </button>
+            </div>
+            <div className="mt-2 flex items-center gap-2 text-[11px]">
+              <button
+                type="button"
+                disabled={checking}
+                onClick={() => void handleSyncBootstrap()}
+                className="inline-flex items-center gap-1 text-[var(--accent-star)] hover:underline disabled:opacity-50"
+              >
+                <RefreshCw size={11} /> 拉取管理端下发地址
+              </button>
+              <span className="text-[var(--border-strong)]">·</span>
+              <button
+                type="button"
+                onClick={() => {
+                  resetServerUrl();
+                  setHealthText(null);
+                  notify("已恢复默认引导服务器地址", "info");
+                }}
+                className="inline-flex items-center gap-1 text-[var(--text-secondary)] hover:text-[var(--accent-honey)]"
+              >
+                <RotateCcw size={11} /> 恢复默认
+              </button>
+            </div>
+            {healthText && (
+              <p className="mt-2 flex items-center gap-1.5 text-[11px] text-[var(--status-success)]">
+                <CheckCircle2 size={13} /> {healthText}
+              </p>
+            )}
           </div>
-          {healthText && (
-            <p className="mt-2 flex items-center gap-1.5 text-[11px] text-[var(--status-success)]">
-              <CheckCircle2 size={13} /> {healthText}
-            </p>
-          )}
-        </div>
+        )}
       </div>
     </div>
   );

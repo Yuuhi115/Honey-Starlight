@@ -1,6 +1,8 @@
 import re
 from datetime import date, datetime
+from ipaddress import ip_address
 from typing import Annotated, Literal, Self
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints, field_validator, model_validator
@@ -188,6 +190,35 @@ class ThemeUpdate(Patch):
     backdrop_opacity: Annotated[float, Field(strict=True, ge=0, le=0.9)] | None = None
     accent_honey_dark: Color | None = None
     accent_honey_light: Color | None = None
+    client_server_url: str | None = None
+
+    @field_validator("client_server_url")
+    @classmethod
+    def validate_client_server_url(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
+        url = value.strip().rstrip("/")
+        # Check before urlsplit, which silently strips embedded tabs and newlines.
+        if len(url) > 255 or not url.isprintable() or re.search(r"[\s?#\\]", url):
+            raise ValueError("服务器地址过长或包含非法字符")
+
+        parts = urlsplit(url)
+        host = parts.hostname
+        if parts.scheme not in ("http", "https") or not host or parts.username is not None:
+            raise ValueError("请填写不含登录凭据的 HTTP 或 HTTPS 服务器地址")
+        # Accessing .port also rejects non-numeric ports and values above 65535.
+        if parts.netloc.endswith(":") or parts.port == 0:
+            raise ValueError("服务器端口无效")
+        # Some Python versions accept stray characters around a bracketed IPv6 host.
+        if "[" in parts.netloc and not re.fullmatch(r"\[[0-9a-fA-F:.]+\](?::[0-9]+)?", parts.netloc):
+            raise ValueError("IPv6 服务器地址无效")
+        if ":" in host or re.fullmatch(r"[0-9.]+", host):
+            ip_address(host)
+        else:
+            labels = host.encode("idna").decode("ascii").removesuffix(".").split(".")
+            if not all(re.fullmatch(r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?", label) for label in labels):
+                raise ValueError("服务器主机名无效")
+        return url
 
     def required_on_update(self) -> set[str]:
         return {

@@ -222,6 +222,7 @@ class ClientThemeConfig(Base):
     backdrop_opacity: Mapped[float] = mapped_column(Float, server_default="0.35")
     accent_honey_dark: Mapped[str] = mapped_column(String(16), server_default="#F5B041")
     accent_honey_light: Mapped[str] = mapped_column(String(16), server_default="#D48817")
+    client_server_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(
         UTCDateTime(), default=utcnow, server_default=func.now(), onupdate=utcnow
     )
