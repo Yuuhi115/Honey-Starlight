@@ -6,6 +6,24 @@
 
 ---
 
+## BUG-012（M5 / 2026-12-23）：点击桌面悬浮歌词按钮后歌词窗弹不出且整个用户端瞬间卡死未响应
+
+- **影响范围**：用户端 `Honey & Starlight`（`src-tauri/src/lib.rs`、`capabilities/default.json`）
+- **错误现象**：点击底部迷你播放条或设置页的「开启桌面悬浮歌词」后，悬浮歌词窗口不出现，同时主窗口立刻彻底卡死（无法移动、最小化或关闭），几秒后 Windows 弹出程序未响应提示。
+- **根本原因（Windows WebView2 UI 主线程死锁 + 副窗 ACL 遗漏）**：
+  1. **同步命令内建窗死锁**：`desktop_lyrics_show` / `desktop_lyrics_toggle` 定义为了同步 `#[tauri::command] fn`（直接运行在 Windows 主 UI 线程），内部调用 `WebviewWindowBuilder::new(...).build()`；在 Windows 上创建第二个 WebView2 窗口时，`build()` 会向主 UI 线程消息泵派发初始化消息并阻塞等待返回，导致主 UI 线程与自身形成永久互等死锁。
+  2. **托盘回调同源死锁**：系统托盘 `on_menu_event` 的 `"toggle_lyrics"` 同样运行在主 UI 线程，若首次从托盘创建副窗口会触发同样死锁。
+  3. **副窗口权限遗漏**：`capabilities/default.json` 中 `"windows"` 仅包含 `["main"]`，漏掉了 `"desktop-lyrics"`，会导致副窗口创建后的 IPC 与拖动权限受限。
+- **修复方案**：
+  - 将 `desktop_lyrics_show` / `desktop_lyrics_toggle` 改为 `async fn` 并在 `tauri::async_runtime::spawn_blocking` 中调用 `WebviewWindowBuilder::build()`；托盘 `"toggle_lyrics"` 同步改为 `spawn_blocking` 异步执行；
+  - 在 `capabilities/default.json` 中将 `"windows"` 扩展为 `["main", "desktop-lyrics"]`；
+  - 使用 `@tauri-apps/cli@2 build` 重打并覆盖 `release/v0.5.0/Honey & Starlight_v0.5.0.exe` 与 `Setup.exe`。
+- **防复发规范**：
+  1. 在 Windows Tauri v2 中，任何调用 `WebviewWindowBuilder::build()` 的 `#[tauri::command]` **必须是 `async fn` + 后台线程**，托盘/菜单回调内建窗也必须通过 `tauri::async_runtime::spawn_blocking` 脱离主 UI 线程；
+  2. 每新增独立窗口 `label`，必须同步将其加入 `src-tauri/capabilities/default.json` 的 `windows` 白名单。
+
+---
+
 ## BUG-011（M4.2 / 2026-12-19）：本机工具位于系统 PATH（非 `tools` 目录）时采集下载 100% 后失败，且错误详情被吞
 
 - **影响范围**：用户端与管理员端 `tools_manager.rs`、`local_slicer.rs`、`admin/lib.rs`、`LocalSlicerTab.tsx`

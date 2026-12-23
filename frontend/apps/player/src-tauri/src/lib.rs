@@ -186,11 +186,14 @@ async fn byok_generate_lyrics(
 }
 
 #[tauri::command]
-fn desktop_lyrics_show(
+async fn desktop_lyrics_show(
     app: AppHandle,
     state: State<'_, DesktopLyricsState>,
 ) -> Result<DesktopLyricsSnapshot, String> {
-    ensure_desktop_lyrics_window(&app, state.inner())
+    let st = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || ensure_desktop_lyrics_window(&app, &st))
+        .await
+        .map_err(|e| format!("创建桌面歌词窗口线程异常: {e}"))?
 }
 
 #[tauri::command]
@@ -202,11 +205,14 @@ fn desktop_lyrics_hide(
 }
 
 #[tauri::command]
-fn desktop_lyrics_toggle(
+async fn desktop_lyrics_toggle(
     app: AppHandle,
     state: State<'_, DesktopLyricsState>,
 ) -> Result<DesktopLyricsSnapshot, String> {
-    toggle_desktop_lyrics_visible(&app, state.inner())
+    let st = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || toggle_desktop_lyrics_visible(&app, &st))
+        .await
+        .map_err(|e| format!("切换桌面歌词窗口线程异常: {e}"))?
 }
 
 #[tauri::command]
@@ -568,8 +574,11 @@ pub fn run() {
                         }
                     }
                     "toggle_lyrics" => {
-                        let st = app.state::<DesktopLyricsState>();
-                        let _ = toggle_desktop_lyrics_visible(app, st.inner());
+                        let app_handle = app.clone();
+                        let st = app.state::<DesktopLyricsState>().inner().clone();
+                        tauri::async_runtime::spawn_blocking(move || {
+                            let _ = toggle_desktop_lyrics_visible(&app_handle, &st);
+                        });
                     }
                     "toggle_lyrics_lock" => {
                         let st = app.state::<DesktopLyricsState>();
