@@ -85,6 +85,24 @@ export interface ByokGenerateResult {
   asr_transcript?: string | null;
 }
 
+export type ByokStageStatus = "pending" | "active" | "done" | "error" | "skipped";
+
+export interface ByokStageProgress {
+  status: ByokStageStatus;
+  percent: number;
+  detail: string;
+}
+
+export interface ByokProgressSnapshot {
+  active: boolean;
+  mode: string;
+  transcode: ByokStageProgress;
+  asr: ByokStageProgress;
+  llm: ByokStageProgress;
+  asr_preview: string;
+  error: string | null;
+}
+
 export function loadByokConfig(storageKey: string): ByokAiConfig {
   try {
     const raw = localStorage.getItem(storageKey);

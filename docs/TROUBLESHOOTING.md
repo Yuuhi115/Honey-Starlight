@@ -6,6 +6,22 @@
 
 ---
 
+## BUG-014（M5.1 / 2026-12-23）：智谱 `glm-4.5-flash` 非流式整理三轨歌词 240 秒 0 字节超时（`curl (28)`）
+
+- **影响范围**：用户端与管理员端 `src-tauri/src/byok_ai.rs`、`lib.rs`、共享弹窗 `ByokLyricsModal.tsx`
+- **错误现象**：`GLM-ASR-2512` 25 秒分段转写全部成功后，第 2 步文本 LLM（默认 `glm-4.5-flash`）持续等待 4 分钟后报错：`AI 接口网络请求失败: curl: (28) Operation timed out after 240013 milliseconds with 0 bytes received`。
+- **根本原因**：
+  1. 智谱 `glm-4.5` / `glm-4.5-flash` 默认启用深度思考（Thinking / CoT）模式，面对 50～100 行三轨 JSON 输出（3,000～5,000 tokens）叠加免费并发池限速，内部思维链 + 正文生成耗时极易突破 240 秒；
+  2. 原实现采用非流式 `stream: false`，服务端需等待全部思考与正文彻底完成后才回传第 1 个字节，导致客户端 240 秒内 `0 bytes received` 被 `curl` 切断；且全流程缺少实时阶段进度反馈，用户无法直观分辨当前卡在转码、ASR 分段还是 LLM 环节。
+- **修复方案**（M5.1 / `v0.5.1` 覆盖更新，零后端改动）：
+  - **SSE 流式接收（`stream: true`）**：改用 `curl.exe -N` + `Stdio::piped()` 按字节行（`read_until(b'\n')` + `String::from_utf8_lossy`，严守 `BUG-006`）实时解析 SSE `data: {...}`，自动跳过 `reasoning_content` 仅拼接正式正文 `delta.content`，并将等待上限放宽至 480 秒（同时兼容非流式 JSON 兜底）；
+  - **自动关闭智谱默认深度思考**：对 `glm-4.5` / `glm-4.6` / `glm-4.7` / `glm-4-` 等智谱文本模型默认附带 `"thinking": { "type": "disabled" }`（提速 3～5 倍）；若遇到强制思考模型返回含 `thinking` 的参数错误，自动移除该字段无感重试；
+  - **三段真实进度条 + 清晰分阶段报错**：双端新增 `ByokProgressState` 与 `get_byok_lyrics_progress` 命令，`ByokLyricsModal.tsx` 实时展示「① `ffmpeg` 转码与 25s 分段（`-progress pipe:1`）」「② 25s 分段 ASR 语音转写（真分段计数 `i/N` + 实时草稿预览）」「③ AI 三轨歌词流式生成（实时输出行数与字数）」三条独立进度条；第 3 步失败时明确提示前两步 ASR 已完成的字数。
+- **防复发规范**：
+  1. 对接可能默认开启思维链（Thinking/CoT）或长输出的外部 LLM 生成完整歌词 JSON 时，**必须采用 SSE 流式接收（`stream: true`）**并在纯格式化/翻译任务中默认关闭不必要的深度思考（同时做好不支持该参数的自动降级重试）。
+
+---
+
 ## BUG-013（M5.1 / 2026-12-23）：智谱 GLM-ASR-2512 两步生成歌词报 `1214: transcriptions不支持当前文件格式`（含 30 秒上限隐患）
 
 - **影响范围**：用户端与管理员端 `src-tauri/src/byok_ai.rs`、共享组件 `frontend/packages/shared/src/components/ByokLyricsModal.tsx`

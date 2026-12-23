@@ -15,7 +15,7 @@ import { ArrowUpDown, Plus, Save, Search, SlidersHorizontal, Sparkles, Trash2 } 
 import { LyricsAudioBar } from "../components/LyricsAudioBar";
 import { LyricsPreviewPane } from "../components/LyricsPreviewPane";
 import { LyricsSearchModal } from "../components/LyricsSearchModal";
-import { invokeByokGenerateLyricsAdmin } from "../lib/adminDesktop";
+import { getByokLyricsProgressAdmin, invokeByokGenerateLyricsAdmin } from "../lib/adminDesktop";
 import { useAdminAuth } from "../state/AdminAuthContext";
 import { useToast } from "../state/ToastContext";
 
@@ -464,6 +464,7 @@ export const LyricsPage: React.FC = () => {
               audioUrl: streamUrl,
             });
           }}
+          onPollProgress={getByokLyricsProgressAdmin}
           onImport={(imported, mode) => {
             setLines((prev) => (mode === "append" ? [...prev, ...imported] : imported));
             setSource("ai_byok");

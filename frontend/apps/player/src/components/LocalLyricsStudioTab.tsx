@@ -11,7 +11,7 @@ import {
   type LocalTrackRecord,
 } from "@honey-starlight/shared";
 import { ArrowUpDown, Keyboard, Pause, Play, Plus, RotateCcw, Save, Search, SlidersHorizontal, Sparkles, Trash2 } from "lucide-react";
-import { invokeByokGenerateLyrics } from "../lib/desktopLyricsBridge";
+import { getByokLyricsProgress, invokeByokGenerateLyrics } from "../lib/desktopLyricsBridge";
 import {
   convertLocalFileSrc,
   localDeleteLyrics,
@@ -512,6 +512,7 @@ export const LocalLyricsStudioTab: React.FC<LocalLyricsStudioTabProps> = ({ init
                   audioFilePath: selected.audio_path,
                 })
               }
+              onPollProgress={getByokLyricsProgress}
               onImport={(imported, mode) => {
                 setLines((prev) => (mode === "append" ? [...prev, ...imported] : imported));
                 setSource("ai_byok");

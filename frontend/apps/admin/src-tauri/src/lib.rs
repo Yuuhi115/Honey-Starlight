@@ -2,7 +2,10 @@ mod byok_ai;
 mod crawler;
 mod tools_manager;
 
-use byok_ai::{run_byok_lyrics_generation, ByokAiRequest, ByokAiResponse};
+use byok_ai::{
+    run_byok_lyrics_generation, ByokAiRequest, ByokAiResponse, ByokProgressSnapshot,
+    ByokProgressState,
+};
 
 use crawler::{
     find_first_with_prefix, new_cmd, parse_info_json_metadata, run_ffmpeg_stream,
@@ -500,19 +503,29 @@ async fn install_managed_tools(
 }
 
 #[tauri::command]
+fn get_byok_lyrics_progress(state: State<'_, ByokProgressState>) -> ByokProgressSnapshot {
+    state.snapshot()
+}
+
+#[tauri::command]
 async fn byok_generate_lyrics(
     app: AppHandle,
+    state: State<'_, ByokProgressState>,
     request: ByokAiRequest,
 ) -> Result<ByokAiResponse, String> {
-    tauri::async_runtime::spawn_blocking(move || run_byok_lyrics_generation(&app, request))
-        .await
-        .map_err(|e| format!("BYOK AI 生成线程异常: {e}"))?
+    let progress = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        run_byok_lyrics_generation(&app, request, &progress)
+    })
+    .await
+    .map_err(|e| format!("BYOK AI 生成线程异常: {e}"))?
 }
 
 pub fn run() {
     tauri::Builder::default()
         .manage(CrawlerProgressState::default())
         .manage(ToolInstallState::default())
+        .manage(ByokProgressState::default())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.show();
@@ -531,6 +544,7 @@ pub fn run() {
             read_local_file_bytes,
             fetch_youtube_subtitles,
             local_http_get,
+            get_byok_lyrics_progress,
             byok_generate_lyrics
         ])
         .run(tauri::generate_context!())

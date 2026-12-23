@@ -5,7 +5,10 @@ mod local_slicer;
 mod storage;
 mod tools_manager;
 
-use byok_ai::{run_byok_lyrics_generation, ByokAiRequest, ByokAiResponse};
+use byok_ai::{
+    run_byok_lyrics_generation, ByokAiRequest, ByokAiResponse, ByokProgressSnapshot,
+    ByokProgressState,
+};
 use desktop_lyrics::{
     ensure_desktop_lyrics_window, hide_desktop_lyrics_window, set_desktop_lyrics_locked,
     spawn_windows_hotkey_listener, toggle_desktop_lyrics_locked, toggle_desktop_lyrics_visible,
@@ -176,13 +179,22 @@ async fn save_binary_file_dialog(
 }
 
 #[tauri::command]
+fn get_byok_lyrics_progress(state: State<'_, ByokProgressState>) -> ByokProgressSnapshot {
+    state.snapshot()
+}
+
+#[tauri::command]
 async fn byok_generate_lyrics(
     app: AppHandle,
+    state: State<'_, ByokProgressState>,
     request: ByokAiRequest,
 ) -> Result<ByokAiResponse, String> {
-    tauri::async_runtime::spawn_blocking(move || run_byok_lyrics_generation(&app, request))
-        .await
-        .map_err(|e| format!("BYOK AI 生成线程异常: {e}"))?
+    let progress = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        run_byok_lyrics_generation(&app, request, &progress)
+    })
+    .await
+    .map_err(|e| format!("BYOK AI 生成线程异常: {e}"))?
 }
 
 #[tauri::command]
@@ -533,6 +545,7 @@ pub fn run() {
         .manage(ToolInstallState::default())
         .manage(LocalSliceProgressState::default())
         .manage(DesktopLyricsState::default())
+        .manage(ByokProgressState::default())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.show();
@@ -640,6 +653,7 @@ pub fn run() {
             pick_audio_files_dialog,
             pick_image_file_dialog,
             save_binary_file_dialog,
+            get_byok_lyrics_progress,
             byok_generate_lyrics,
             desktop_lyrics_show,
             desktop_lyrics_hide,

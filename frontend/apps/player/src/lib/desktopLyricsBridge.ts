@@ -1,4 +1,9 @@
-import type { ByokAiConfig, ByokGenerateResult, LyricLine } from "@honey-starlight/shared";
+import type {
+  ByokAiConfig,
+  ByokGenerateResult,
+  ByokProgressSnapshot,
+  LyricLine,
+} from "@honey-starlight/shared";
 import { isTauriRuntime } from "./desktop";
 
 export type DesktopLyricsDisplayMode =
@@ -119,6 +124,11 @@ export const desktopLyricsDrainControls = (): Promise<string[]> =>
 
 export const desktopLyricsStartDrag = (): Promise<void> =>
   invoke<void>("desktop_lyrics_start_drag");
+
+export const getByokLyricsProgress = (): Promise<ByokProgressSnapshot | null> =>
+  isTauriRuntime()
+    ? invoke<ByokProgressSnapshot>("get_byok_lyrics_progress")
+    : Promise.resolve(null);
 
 export const invokeByokGenerateLyrics = (args: {
   config: ByokAiConfig;

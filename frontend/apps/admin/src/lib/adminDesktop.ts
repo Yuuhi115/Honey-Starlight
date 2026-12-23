@@ -1,6 +1,7 @@
 import type {
   ByokAiConfig,
   ByokGenerateResult,
+  ByokProgressSnapshot,
   ManagedToolsStatus,
   ToolInstallProgress,
 } from "@honey-starlight/shared";
@@ -204,6 +205,11 @@ export async function localHttpGet(
     proxyUrl: proxyUrl?.trim() || null,
     referer: referer?.trim() || null,
   });
+}
+
+export async function getByokLyricsProgressAdmin(): Promise<ByokProgressSnapshot | null> {
+  if (!isTauriDesktop()) return null;
+  return invokeTauri<ByokProgressSnapshot>("get_byok_lyrics_progress");
 }
 
 export async function invokeByokGenerateLyricsAdmin(args: {

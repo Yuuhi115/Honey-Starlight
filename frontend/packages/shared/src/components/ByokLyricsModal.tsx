@@ -6,6 +6,8 @@ import {
   saveByokConfig,
   type ByokAiConfig,
   type ByokGenerateResult,
+  type ByokProgressSnapshot,
+  type ByokStageProgress,
 } from "../types/byok";
 import { parseByokLyricsJson } from "../utils/lyrics";
 
@@ -18,9 +20,57 @@ export interface ByokLyricsModalProps {
     config: ByokAiConfig;
     referenceLyrics: string;
   }) => Promise<ByokGenerateResult>;
+  onPollProgress?: () => Promise<ByokProgressSnapshot | null>;
   onImport: (lines: LyricLine[], mode: "replace" | "append") => void;
   onClose: () => void;
 }
+
+const StageBar: React.FC<{ title: string; stage: ByokStageProgress }> = ({ title, stage }) => {
+  const pct = Math.max(0, Math.min(100, Math.round(stage.percent || 0)));
+  const statusLabel =
+    stage.status === "done"
+      ? "完成"
+      : stage.status === "active"
+        ? `${pct}%`
+        : stage.status === "error"
+          ? "失败"
+          : stage.status === "skipped"
+            ? "已跳过"
+            : "等待中";
+  const barColor =
+    stage.status === "error"
+      ? "bg-[var(--status-danger)]"
+      : stage.status === "done"
+        ? "bg-[var(--status-success)]"
+        : stage.status === "skipped"
+          ? "bg-[var(--border-subtle)]"
+          : "bg-[var(--accent-honey)]";
+  const badgeColor =
+    stage.status === "error"
+      ? "text-[var(--status-danger)]"
+      : stage.status === "done"
+        ? "text-[var(--status-success)]"
+        : stage.status === "active"
+          ? "text-[var(--accent-honey)]"
+          : "text-[var(--text-secondary)]";
+
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center justify-between gap-2 text-[11px]">
+        <span className="font-medium text-[var(--text-primary)]">{title}</span>
+        <span className={`truncate ${badgeColor}`}>
+          {stage.detail || statusLabel} · {statusLabel}
+        </span>
+      </div>
+      <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-surface)]">
+        <div
+          className={`h-full rounded-full transition-all duration-300 ${barColor}`}
+          style={{ width: `${stage.status === "skipped" ? 100 : pct}%` }}
+        />
+      </div>
+    </div>
+  );
+};
 
 export const ByokLyricsModal: React.FC<ByokLyricsModalProps> = ({
   open,
@@ -28,6 +78,7 @@ export const ByokLyricsModal: React.FC<ByokLyricsModalProps> = ({
   trackTitle,
   originalArtist,
   onGenerate,
+  onPollProgress,
   onImport,
   onClose,
 }) => {
@@ -37,6 +88,7 @@ export const ByokLyricsModal: React.FC<ByokLyricsModalProps> = ({
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [asrTranscript, setAsrTranscript] = useState<string | null>(null);
+  const [progress, setProgress] = useState<ByokProgressSnapshot | null>(null);
   const [previewLines, setPreviewLines] = useState<LyricLine[]>([]);
 
   useEffect(() => {
@@ -94,6 +146,29 @@ export const ByokLyricsModal: React.FC<ByokLyricsModalProps> = ({
       return;
     }
     setRunning(true);
+    setProgress({
+      active: true,
+      mode: cfg.mode,
+      transcode: { status: "active", percent: 5, detail: "准备启动预处理..." },
+      asr:
+        cfg.mode === "asr_plus_llm"
+          ? { status: "pending", percent: 0, detail: "等待 25s 分段语音转写" }
+          : { status: "skipped", percent: 100, detail: "原生多模态直出，无需独立 ASR" },
+      llm: { status: "pending", percent: 0, detail: "等待 AI 生成三轨歌词" },
+      asr_preview: "",
+      error: null,
+    });
+    const timer = onPollProgress
+      ? window.setInterval(() => {
+          void onPollProgress()
+            .then((snap) => {
+              if (!snap) return;
+              setProgress(snap);
+              if (snap.asr_preview.trim()) setAsrTranscript(snap.asr_preview);
+            })
+            .catch(() => undefined);
+        }, 350)
+      : null;
     try {
       saveByokConfig(storageKey, cfg);
       const res = await onGenerate({ config: cfg, referenceLyrics: referenceLyrics.trim() });
@@ -105,6 +180,18 @@ export const ByokLyricsModal: React.FC<ByokLyricsModalProps> = ({
         typeof err === "string" ? err : err instanceof Error ? err.message : "AI 歌回歌词生成失败";
       setError(msg);
     } finally {
+      if (timer !== null) window.clearInterval(timer);
+      if (onPollProgress) {
+        try {
+          const finalSnap = await onPollProgress();
+          if (finalSnap) {
+            setProgress(finalSnap);
+            if (finalSnap.asr_preview.trim()) setAsrTranscript(finalSnap.asr_preview);
+          }
+        } catch {
+          // ignore
+        }
+      }
       setRunning(false);
     }
   };
@@ -339,6 +426,23 @@ export const ByokLyricsModal: React.FC<ByokLyricsModalProps> = ({
               )}
             </div>
           </div>
+
+          {progress && (
+            <div className="space-y-2.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/65 p-3">
+              <StageBar
+                title={
+                  progress.mode === "asr_plus_llm"
+                    ? "① ffmpeg 音频转码与 25s 分段"
+                    : "① 读取并编码音频"
+                }
+                stage={progress.transcode}
+              />
+              {progress.mode === "asr_plus_llm" && (
+                <StageBar title="② 25s 分段 ASR 语音转写" stage={progress.asr} />
+              )}
+              <StageBar title="③ AI 流式生成三轨歌词" stage={progress.llm} />
+            </div>
+          )}
 
           {error && <div className="rounded-xl bg-red-500/15 px-3 py-2 text-xs text-[var(--status-danger)]">{error}</div>}
 
