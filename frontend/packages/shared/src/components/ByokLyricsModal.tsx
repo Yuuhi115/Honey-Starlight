@@ -282,6 +282,9 @@ export const ByokLyricsModal: React.FC<ByokLyricsModalProps> = ({
                   className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[var(--text-primary)] outline-none"
                 />
               </label>
+              <div className="md:col-span-3 rounded-xl bg-[var(--bg-elevated)]/60 px-3 py-1.5 text-[11px] text-[var(--text-secondary)]">
+                自动预处理：两步模式会自动调用本机 <code className="text-[var(--text-primary)]">ffmpeg</code> 将音频转为 16kHz 单声道 MP3；使用智谱 <code className="text-[var(--text-primary)]">GLM-ASR</code> 时会自动按 25 秒分段转写再拼接（适配官方 30 秒单次上限），整首 3~5 分钟曲目约需 30~120 秒。
+              </div>
             </div>
           )}
 
@@ -381,7 +384,9 @@ export const ByokLyricsModal: React.FC<ByokLyricsModalProps> = ({
             onClick={() => void handleRun()}
             className="rounded-xl bg-[var(--accent-honey)] px-4 py-2 text-xs font-semibold text-[#111522] hover:brightness-110 disabled:opacity-50"
           >
-            {running ? "正在调用本机 BYOK AI 解析音频（约 15~90 秒）..." : "开始生成三轨歌回文本"}
+            {running
+              ? "正在调用本机 BYOK AI 解析音频（分段转写与三轨整理约 30~120 秒）..."
+              : "开始生成三轨歌回文本"}
           </button>
 
           {previewLines.length > 0 && (

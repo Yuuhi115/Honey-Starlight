@@ -12,11 +12,169 @@ use std::os::windows::process::CommandExt;
 #[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-fn hidden_curl() -> Command {
-    let mut cmd = Command::new("curl.exe");
+fn hidden_cmd(program: &str) -> Command {
+    let mut cmd = Command::new(program);
     #[cfg(target_os = "windows")]
     cmd.creation_flags(CREATE_NO_WINDOW);
     cmd
+}
+
+fn hidden_curl() -> Command {
+    hidden_cmd("curl.exe")
+}
+
+fn resolve_ffmpeg_bin() -> Option<String> {
+    let status = crate::tools_manager::detect_tools(None, None);
+    if status.ffmpeg_ok && !status.ffmpeg_path.trim().is_empty() {
+        Some(status.ffmpeg_path)
+    } else {
+        None
+    }
+}
+
+fn is_zhipu_asr(req: &ByokAiRequest) -> bool {
+    let url = req.asr_base_url.to_ascii_lowercase();
+    let model = req.asr_model.to_ascii_lowercase();
+    url.contains("bigmodel.cn") || url.contains("z.ai") || model.contains("glm-asr")
+}
+
+fn prepare_asr_audio_chunks(
+    req: &ByokAiRequest,
+    audio_path: &Path,
+    tmp_dir: &Path,
+) -> Result<Vec<PathBuf>, String> {
+    let zhipu = is_zhipu_asr(req);
+    let ext = audio_path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let is_native_supported = matches!(ext.as_str(), "mp3" | "wav");
+
+    let Some(ffmpeg_bin) = resolve_ffmpeg_bin() else {
+        if zhipu || !is_native_supported {
+            return Err(
+                "当前音频需先经本机 ffmpeg 转为 16kHz 单声道 MP3（并按 25 秒分段适配智谱 GLM-ASR-2512 上限），但未检测到 ffmpeg。请先在「在线采集」页点击「一键检测并自动安装采集依赖」后再试。".into(),
+            );
+        }
+        return Ok(vec![audio_path.to_path_buf()]);
+    };
+
+    let segment_secs = if zhipu { "25" } else { "600" };
+    let out_pattern = tmp_dir.join("asr_chunk_%03d.mp3");
+    let mut cmd = hidden_cmd(&ffmpeg_bin);
+    cmd.args(["-hide_banner", "-loglevel", "error", "-y", "-i"]);
+    cmd.arg(audio_path);
+    cmd.args([
+        "-vn",
+        "-ac",
+        "1",
+        "-ar",
+        "16000",
+        "-c:a",
+        "libmp3lame",
+        "-b:a",
+        "64k",
+        "-f",
+        "segment",
+        "-segment_time",
+        segment_secs,
+        "-reset_timestamps",
+        "1",
+    ]);
+    cmd.arg(&out_pattern);
+
+    let out = cmd
+        .output()
+        .map_err(|e| format!("启动本机 ffmpeg 预处理 ASR 音频失败: {e}"))?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(format!("ffmpeg 转码/分段 ASR 音频失败: {stderr}"));
+    }
+
+    let mut chunks: Vec<PathBuf> = fs::read_dir(tmp_dir)
+        .map_err(|e| format!("读取 ASR 分段目录失败: {e}"))?
+        .filter_map(|entry| entry.ok().map(|e| e.path()))
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .map(|n| n.starts_with("asr_chunk_") && n.ends_with(".mp3"))
+                .unwrap_or(false)
+        })
+        .filter(|p| fs::metadata(p).map(|m| m.len() >= 1024).unwrap_or(false))
+        .collect();
+    chunks.sort();
+
+    if chunks.is_empty() {
+        return Err("ffmpeg 预处理未生成有效音频片段，请检查源音频文件是否完整".into());
+    }
+    Ok(chunks)
+}
+
+fn call_asr_chunk(
+    req: &ByokAiRequest,
+    chunk_path: &Path,
+    chunk_index: usize,
+    total_chunks: usize,
+) -> Result<String, String> {
+    let proxy = req.proxy_url.as_deref();
+    let filename = chunk_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("chunk.mp3");
+    let ext = chunk_path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("mp3")
+        .to_ascii_lowercase();
+    let mime = if ext == "wav" { "audio/wav" } else { "audio/mpeg" };
+    let safe_path = chunk_path.to_string_lossy().replace('"', "");
+
+    let mut asr_cmd = hidden_curl();
+    asr_cmd.args(["-sS", "-L", "--max-time", "120", "-X", "POST"]);
+    asr_cmd.args([
+        "-H",
+        &format!("Authorization: Bearer {}", req.asr_api_key.trim()),
+    ]);
+    if let Some(p) = proxy.map(str::trim).filter(|s| !s.is_empty()) {
+        asr_cmd.args(["-x", p]);
+    }
+    asr_cmd.args(["-F", &format!("model={}", req.asr_model.trim())]);
+    asr_cmd.args([
+        "-F",
+        &format!("file=@\"{safe_path}\";filename={filename};type={mime}"),
+    ]);
+    asr_cmd.arg(req.asr_base_url.trim());
+
+    let asr_out = asr_cmd
+        .output()
+        .map_err(|e| format!("调用 ASR 接口失败（第 {chunk_index}/{total_chunks} 段）: {e}"))?;
+    let asr_stdout = String::from_utf8_lossy(&asr_out.stdout).to_string();
+    if !asr_out.status.success() {
+        return Err(format!(
+            "ASR 请求失败（第 {chunk_index}/{total_chunks} 段）: {}",
+            String::from_utf8_lossy(&asr_out.stderr).trim()
+        ));
+    }
+    let asr_json: Value = serde_json::from_str(&asr_stdout).map_err(|_| {
+        format!(
+            "ASR 返回非 JSON（第 {chunk_index}/{total_chunks} 段）: {}",
+            asr_stdout.chars().take(240).collect::<String>()
+        )
+    })?;
+    if let Some(err) = asr_json.get("error") {
+        return Err(format!(
+            "ASR 服务报错（第 {chunk_index}/{total_chunks} 段）: {err}"
+        ));
+    }
+    let text = asr_json
+        .get("text")
+        .and_then(|t| t.as_str())
+        .or_else(|| asr_json.pointer("/data/text").and_then(|t| t.as_str()))
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    Ok(text)
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -217,35 +375,21 @@ fn run_byok_inner(req: &ByokAiRequest, tmp_dir: &Path) -> Result<ByokAiResponse,
     let proxy = req.proxy_url.as_deref();
 
     if req.mode == "asr_plus_llm" {
-        let mut asr_cmd = hidden_curl();
-        asr_cmd.args(["-sS", "-L", "--max-time", "240", "-X", "POST"]);
-        asr_cmd.args(["-H", &format!("Authorization: Bearer {}", req.asr_api_key.trim())]);
-        if let Some(p) = proxy.map(str::trim).filter(|s| !s.is_empty()) {
-            asr_cmd.args(["-x", p]);
+        let chunks = prepare_asr_audio_chunks(req, &audio_path, tmp_dir)?;
+        let total_chunks = chunks.len();
+        let mut segments = Vec::with_capacity(total_chunks);
+        for (idx, chunk_path) in chunks.iter().enumerate() {
+            let piece = call_asr_chunk(req, chunk_path, idx + 1, total_chunks)?;
+            if !piece.is_empty() {
+                segments.push(piece);
+            }
         }
-        asr_cmd.args(["-F", &format!("model={}", req.asr_model.trim())]);
-        asr_cmd.args(["-F", &format!("file=@{}", audio_path.to_string_lossy())]);
-        asr_cmd.arg(req.asr_base_url.trim());
-
-        let asr_out = asr_cmd.output().map_err(|e| format!("调用 ASR 接口失败: {e}"))?;
-        let asr_stdout = String::from_utf8_lossy(&asr_out.stdout).to_string();
-        if !asr_out.status.success() {
-            return Err(format!(
-                "ASR 请求失败: {}",
-                String::from_utf8_lossy(&asr_out.stderr).trim()
-            ));
+        let transcript = segments.join("\n").trim().to_string();
+        if transcript.is_empty() {
+            return Err(
+                "ASR 未能从音频中识别到有效人声，请确认音轨包含人声或改用通道 1 原生音频模型".into(),
+            );
         }
-        let asr_json: Value = serde_json::from_str(&asr_stdout)
-            .map_err(|_| format!("ASR 返回非 JSON: {}", asr_stdout.chars().take(240).collect::<String>()))?;
-        if let Some(err) = asr_json.get("error") {
-            return Err(format!("ASR 服务报错: {err}"));
-        }
-        let transcript = asr_json
-            .get("text")
-            .and_then(|t| t.as_str())
-            .or_else(|| asr_json.pointer("/data/text").and_then(|t| t.as_str()))
-            .ok_or_else(|| format!("ASR 响应缺少 text 字段: {}", asr_stdout.chars().take(240).collect::<String>()))?
-            .to_string();
 
         let payload = json!({
             "model": req.llm_model.trim(),

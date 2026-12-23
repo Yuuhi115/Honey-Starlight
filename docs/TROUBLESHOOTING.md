@@ -6,7 +6,25 @@
 
 ---
 
-## BUG-012（M5 / 2026-12-23）：点击桌面悬浮歌词按钮后歌词窗弹不出且整个用户端瞬间卡死未响应
+## BUG-013（M5.1 / 2026-12-23）：智谱 GLM-ASR-2512 两步生成歌词报 `1214: transcriptions不支持当前文件格式`（含 30 秒上限隐患）
+
+- **影响范围**：用户端与管理员端 `src-tauri/src/byok_ai.rs`、共享组件 `frontend/packages/shared/src/components/ByokLyricsModal.tsx`
+- **错误现象**：在本地或云端歌词工作室点击「AI 歌回三轨」，选择通道 2（`智谱 GLM-ASR-2512 + GLM`）并填写 API Key 后开始生成，立刻报错：`ASR 服务报错: {"code":"1214","message":"transcriptions不支持当前文件格式"}`。
+- **根本原因（三重叠加）**：
+  1. **格式不匹配**：智谱 `POST /api/paas/v4/audio/transcriptions`（`glm-asr-2512`）官方仅支持 `.wav` / `.mp3`（且部分双声道 `.wav` 会被拒收，推荐 16kHz 单声道），而本项目采集/入库的标准音频与管理员端下载临时文件 `cloud_track.m4a` 均为 `.m4a`，`byok_ai.rs` 原实现直接上传了原始文件未做转码；
+  2. **30 秒单次时长硬上限**：智谱 `glm-asr-2512` 官方硬性限制单次音频时长 `≤ 30 秒` 且大小 `≤ 25 MB`，一首 2～5 分钟歌回曲目即便转成单个 `.mp3`/`.wav` 也会立刻触发超时长报错；
+  3. **路径特殊字符隐患**：Windows 本地音频路径若含 `;` / `,`，直接拼入 `curl -F file=@<path>` 可能被误解析为表单属性分隔符。
+- **修复方案**（M5.1 / `v0.5.1`，零后端改动）：
+  - 双端 `byok_ai.rs` 复用 `tools_manager` 解析本机 `ffmpeg.exe`，在通道 2 调用 ASR 前自动将任意格式音频统一转码为 **16kHz 单声道 64kbps `.mp3`**（`-vn -ac 1 -ar 16000 -c:a libmp3lame -b:a 64k`）；
+  - 当检测到智谱接口/模型（`bigmodel.cn` / `z.ai` / `glm-asr`）时自动按 **25 秒**分段（`-f segment -segment_time 25`，其他 Whisper 兼容接口按 600 秒分段）输出纯 ASCII 临时片段 `asr_chunk_%03d.mp3`，逐段使用安全引号与显式 MIME（`file=@"<path>";filename=...;type=audio/mpeg`）调用 ASR 后按时间顺序拼接转写稿，再交由第 2 步文本 LLM 生成三轨 JSON；
+  - 本机缺失 `ffmpeg` 时给出清晰引导提示去一键安装；`ByokLyricsModal.tsx` 同步补充预处理说明。
+- **防复发规范**：
+  1. 对接外部 ASR 接口时，不得假设服务端支持 `.m4a`/立体声/任意时长，必须前置 `ffmpeg` 标准化为单声道 16kHz `.mp3`/`.wav` 并按目标平台时长上限分段；
+  2. 使用 `curl -F` 上传本机路径时，统一输出纯 ASCII 临时文件名并显式指定 `filename=` 与 `type=`。
+
+---
+
+## BUG-012（M5 / 2026-12-23）：点击桌面悬浮歌词按钮后歌词窗弹不出且整个用户端瞬间卡死未响应（已实机验证通过）
 
 - **影响范围**：用户端 `Honey & Starlight`（`src-tauri/src/lib.rs`、`capabilities/default.json`）
 - **错误现象**：点击底部迷你播放条或设置页的「开启桌面悬浮歌词」后，悬浮歌词窗口不出现，同时主窗口立刻彻底卡死（无法移动、最小化或关闭），几秒后 Windows 弹出程序未响应提示。
