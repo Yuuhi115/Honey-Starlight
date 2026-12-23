@@ -6,6 +6,21 @@
 
 ---
 
+## BUG-015（M5.1 / 2026-12-23）：轻量模型（如 `glm-4.5-flash`）生成长三轨 JSON 出现轻度标点瑕疵导致 `JSON.parse` 整包失败
+
+- **影响范围**：双端共享层 `frontend/packages/shared/src/utils/lyrics.ts`、`ByokLyricsModal.tsx`
+- **错误现象**：三段生成链路（ffmpeg 转码分段 → GLM-ASR-2512 → GLM 流式生成）全部跑通后，前端报错：`无法解析 AI 返回的 JSON 结构：Expected ':' after property name in JSON at position 120 (line 5 column 14)`，且无法看到模型原始返回文本。
+- **根本原因**：
+  1. 轻量模型输出 50～100 行多语言三轨 JSON 时，偶发漏冒号、全角冒号 `：`、未转义双引号 `"`、尾随逗号、`<think>` 标签或长度截断；
+  2. 原 `parseByokLyricsJson()` 仅用 `indexOf("[")` 切分并严苛 `JSON.parse()`，一方面可能误截正文中的 `[笑场]` 括号，另一方面只要单行有一处语法瑕疵就会把整首歌词全盘判死，且弹窗未保留原始文本供人工兜底。
+- **修复方案**（M5.1 / `v0.5.1` 覆盖更新，双端同步生效，零后端改动）：
+  - 升级 `parseByokLyricsJson()` 为 4 级递进容错解析：剥离 BOM / `<think>` 块 → 优先定位 `[\s*{` 与对象包装并支持截断尾部自动补闭合 → 自动修复全角冒号/漏冒号/注释/尾随逗号 → 最终降级为**逐对象 `{...}` + 键锚点容错抽取**，即便个别行含未转义引号或坏标点也能完整救出三轨歌词；
+  - `ByokLyricsModal.tsx` 保留 `rawOutput` 并在解析失败时自动展开「查看 / 手动编辑 AI 原始输出」与「重新解析原始输出」按钮，彻底避免白跑。
+- **防复发规范**：
+  1. 解析外部 LLM 生成的长结构化 JSON 时，必须配合「前置去 `<think>` + 常见标点修复 + 逐对象容错提取 + 原始文本可编辑兜底」，绝不依赖单次严苛 `JSON.parse()`。
+
+---
+
 ## BUG-014（M5.1 / 2026-12-23）：智谱 `glm-4.5-flash` 非流式整理三轨歌词 240 秒 0 字节超时（`curl (28)`）
 
 - **影响范围**：用户端与管理员端 `src-tauri/src/byok_ai.rs`、`lib.rs`、共享弹窗 `ByokLyricsModal.tsx`

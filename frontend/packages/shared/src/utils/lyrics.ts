@@ -251,54 +251,41 @@ function stripLeadingTimestamp(raw: string): string {
   return raw.replace(/^(?:\[\d{1,3}:\d{1,2}(?:[.,]\d{1,3})?\]\s*)+/, "").trim();
 }
 
-/**
- * 解析 BYOK AI 输出的三轨纯文本 JSON（容错处理 markdown 代码块或包装对象），
- * 严格按网易云三轨结构对齐输出 LyricLine[]（time_ms 统一初始化为 0 交由人工敲空格打点）。
- */
-export function parseByokLyricsJson(raw: string): LyricLine[] {
-  const cleaned = raw.trim();
-  if (!cleaned) {
-    throw new Error("AI 返回内容为空");
-  }
+function sanitizeLlmJson(text: string): string {
+  let s = text
+    .replace(/^\uFEFF/, "")
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
+    .trim();
+  // 清理全角冒号/逗号在键名后的写法，以及漏写冒号（如 "text" "xxx"）
+  s = s.replace(
+    /("(?:text|translation|romaji|original|ja|zh|cn|romanization)")\s*：/gi,
+    "$1:"
+  );
+  s = s.replace(
+    /("(?:text|translation|romaji|original|ja|zh|cn|romanization)")\s+(?=["'“「])/gi,
+    "$1: "
+  );
+  // 去掉行首 // 注释与尾随逗号
+  s = s.replace(/^\s*\/\/.*$/gm, "");
+  s = s.replace(/,\s*([}\]])/g, "$1");
+  return s.trim();
+}
 
-  const candidates: string[] = [];
-  const fenceMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  if (fenceMatch?.[1]) {
-    candidates.push(fenceMatch[1].trim());
-  }
-  const firstArr = cleaned.indexOf("[");
-  const lastArr = cleaned.lastIndexOf("]");
-  if (firstArr >= 0 && lastArr > firstArr) {
-    candidates.push(cleaned.slice(firstArr, lastArr + 1));
-  }
-  candidates.push(cleaned);
-
-  let parsed: unknown = null;
-  let lastErr: unknown = null;
-  for (const cand of candidates) {
-    try {
-      parsed = JSON.parse(cand);
-      break;
-    } catch (err) {
-      lastErr = err;
+function extractArrayFromParsed(parsed: unknown): unknown[] | null {
+  if (Array.isArray(parsed)) return parsed;
+  if (typeof parsed === "object" && parsed !== null) {
+    const rec = parsed as Record<string, unknown>;
+    for (const k of ["lines", "lyrics", "items", "data", "result"]) {
+      if (Array.isArray(rec[k])) return rec[k] as unknown[];
+    }
+    for (const val of Object.values(rec)) {
+      if (Array.isArray(val)) return val;
     }
   }
+  return null;
+}
 
-  if (!parsed) {
-    const msg = lastErr instanceof Error ? lastErr.message : String(lastErr ?? "");
-    throw new Error(`无法解析 AI 返回的 JSON 结构：${msg.slice(0, 120)}`);
-  }
-
-  const arr = Array.isArray(parsed)
-    ? parsed
-    : typeof parsed === "object" && parsed !== null && Array.isArray((parsed as { lines?: unknown }).lines)
-      ? (parsed as { lines: unknown[] }).lines
-      : null;
-
-  if (!arr || arr.length === 0) {
-    throw new Error("AI 返回的 JSON 中未包含有效歌词行数组");
-  }
-
+function normalizeParsedItems(arr: unknown[]): LyricLine[] {
   const result: LyricLine[] = [];
   for (const item of arr) {
     if (!item || typeof item !== "object") continue;
@@ -312,16 +299,147 @@ export function parseByokLyricsJson(raw: string): LyricLine[] {
       typeof rawTrans === "string" && rawTrans.trim() ? stripLeadingTimestamp(rawTrans) : null;
     const romaji =
       typeof rawRomaji === "string" && rawRomaji.trim() ? stripLeadingTimestamp(rawRomaji) : null;
-    result.push({
-      time_ms: 0,
-      text,
-      translation,
-      romaji,
-    });
-  }
-
-  if (result.length === 0) {
-    throw new Error("解析后有效歌词行数为 0，请检查 Skill Prompt 或重试");
+    result.push({ time_ms: 0, text, translation, romaji });
   }
   return result;
+}
+
+function unquoteLooseValue(raw: string): string {
+  let v = raw.trim().replace(/,\s*$/, "").trim();
+  if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
+    v = v.slice(1, -1);
+  } else {
+    if (v.startsWith('"') || v.startsWith("'")) v = v.slice(1);
+    if (v.endsWith('"') || v.endsWith("'")) v = v.slice(0, -1);
+  }
+  return v
+    .replace(/\\n/g, " ")
+    .replace(/\\"/g, '"')
+    .replace(/\\\\/g, "\\")
+    .trim();
+}
+
+function salvageSingleObjectBlock(block: string): LyricLine | null {
+  try {
+    const obj = JSON.parse(sanitizeLlmJson(block));
+    const list = normalizeParsedItems([obj]);
+    if (list.length > 0) return list[0];
+  } catch {
+    // 走键锚点宽容提取（兜底未转义引号、缺冒号、全角符号等）
+  }
+
+  const keyRegex =
+    /(?:"|'|“)?(text|original|ja|translation|zh|cn|romaji|romanization)(?:"|'|”)?\s*(?:[:：]|\s+(?=["'“]))/gi;
+  const matches: Array<{ key: string; valStart: number; matchStart: number }> = [];
+  let m: RegExpExecArray | null;
+  while ((m = keyRegex.exec(block)) !== null) {
+    matches.push({
+      key: m[1].toLowerCase(),
+      valStart: m.index + m[0].length,
+      matchStart: m.index,
+    });
+  }
+  if (matches.length === 0) return null;
+
+  let text = "";
+  let translation: string | null = null;
+  let romaji: string | null = null;
+  for (let i = 0; i < matches.length; i++) {
+    const cur = matches[i];
+    const end = i + 1 < matches.length ? matches[i + 1].matchStart : block.lastIndexOf("}");
+    const rawVal = block.slice(cur.valStart, end > cur.valStart ? end : block.length);
+    const val = stripLeadingTimestamp(unquoteLooseValue(rawVal));
+    if (!val || val === "null") continue;
+    if (cur.key === "text" || cur.key === "original" || cur.key === "ja") {
+      if (!text) text = val;
+    } else if (cur.key === "translation" || cur.key === "zh" || cur.key === "cn") {
+      if (!translation) translation = val;
+    } else if (cur.key === "romaji" || cur.key === "romanization") {
+      if (!romaji) romaji = val;
+    }
+  }
+  if (!text) return null;
+  return { time_ms: 0, text, translation, romaji };
+}
+
+function salvageObjectsFromRaw(raw: string): LyricLine[] {
+  const blocks = raw.match(/\{[^{}]*\}/g);
+  if (!blocks || blocks.length === 0) return [];
+  const out: LyricLine[] = [];
+  for (const b of blocks) {
+    const line = salvageSingleObjectBlock(b);
+    if (line) out.push(line);
+  }
+  return out;
+}
+
+/**
+ * 解析 BYOK AI 输出的三轨纯文本 JSON（4 级容错：标准解析 → 瑕疵修复/截断补齐 → 逐对象救回），
+ * 严格按网易云三轨结构对齐输出 LyricLine[]（time_ms 统一初始化为 0 交由人工敲空格打点）。
+ */
+export function parseByokLyricsJson(raw: string): LyricLine[] {
+  const cleaned = raw.replace(/^\uFEFF/, "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+  if (!cleaned) {
+    throw new Error("AI 返回内容为空");
+  }
+
+  const candidates: string[] = [];
+  const fenceMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fenceMatch?.[1]) {
+    candidates.push(fenceMatch[1].trim());
+  }
+  // 优先定位 "[ {" 避免误把正文中的 "[笑场]" 当作 JSON 数组开头
+  const objArrMatch = cleaned.match(/\[\s*\{/);
+  const lastArr = cleaned.lastIndexOf("]");
+  if (objArrMatch && objArrMatch.index !== undefined) {
+    if (lastArr > objArrMatch.index) {
+      candidates.push(cleaned.slice(objArrMatch.index, lastArr + 1));
+    } else {
+      // 处理被 max_tokens 截断未闭合的数组
+      const lastObjEnd = cleaned.lastIndexOf("}");
+      if (lastObjEnd > objArrMatch.index) {
+        candidates.push(`${cleaned.slice(objArrMatch.index, lastObjEnd + 1)}]`);
+      }
+    }
+  }
+  const firstBrace = cleaned.indexOf("{");
+  const lastBrace = cleaned.lastIndexOf("}");
+  if (firstBrace >= 0 && lastBrace > firstBrace) {
+    candidates.push(cleaned.slice(firstBrace, lastBrace + 1));
+  }
+  candidates.push(cleaned);
+
+  let parsed: unknown = null;
+  let lastErr: unknown = null;
+  for (const cand of candidates) {
+    for (const variant of [cand, sanitizeLlmJson(cand)]) {
+      try {
+        const val = JSON.parse(variant);
+        if (extractArrayFromParsed(val)?.length) {
+          parsed = val;
+          break;
+        }
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+    if (parsed) break;
+  }
+
+  if (parsed) {
+    const arr = extractArrayFromParsed(parsed);
+    if (arr && arr.length > 0) {
+      const normalized = normalizeParsedItems(arr);
+      if (normalized.length > 0) return normalized;
+    }
+  }
+
+  // 第 3 级兜底：逐对象块容错救回（即使个别行 JSON 标点出错也不整首报废）
+  const salvaged = salvageObjectsFromRaw(cleaned);
+  if (salvaged.length > 0) {
+    return salvaged;
+  }
+
+  const msg = lastErr instanceof Error ? lastErr.message : String(lastErr ?? "");
+  throw new Error(`无法解析 AI 返回的 JSON 结构：${msg.slice(0, 120)}`);
 }

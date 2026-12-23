@@ -88,6 +88,8 @@ export const ByokLyricsModal: React.FC<ByokLyricsModalProps> = ({
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [asrTranscript, setAsrTranscript] = useState<string | null>(null);
+  const [rawOutput, setRawOutput] = useState("");
+  const [showRawOutput, setShowRawOutput] = useState(false);
   const [progress, setProgress] = useState<ByokProgressSnapshot | null>(null);
   const [previewLines, setPreviewLines] = useState<LyricLine[]>([]);
 
@@ -134,9 +136,25 @@ export const ByokLyricsModal: React.FC<ByokLyricsModalProps> = ({
     }
   };
 
+  const handleReparseRaw = () => {
+    setError(null);
+    try {
+      const parsed = parseByokLyricsJson(rawOutput);
+      setPreviewLines(parsed);
+      setShowRawOutput(false);
+    } catch (err) {
+      const msg =
+        typeof err === "string" ? err : err instanceof Error ? err.message : "重新解析失败";
+      setError(msg);
+      setShowRawOutput(true);
+    }
+  };
+
   const handleRun = async () => {
     setError(null);
     setAsrTranscript(null);
+    setRawOutput("");
+    setShowRawOutput(false);
     if (cfg.mode === "multimodal_single" && !cfg.mmApiKey.trim()) {
       setError("请先填写原生音频模型的 API Key（仅保存在本机，不会上传服务器）");
       return;
@@ -173,8 +191,14 @@ export const ByokLyricsModal: React.FC<ByokLyricsModalProps> = ({
       saveByokConfig(storageKey, cfg);
       const res = await onGenerate({ config: cfg, referenceLyrics: referenceLyrics.trim() });
       if (res.asr_transcript) setAsrTranscript(res.asr_transcript);
-      const parsed = parseByokLyricsJson(res.raw_text);
-      setPreviewLines(parsed);
+      setRawOutput(res.raw_text || "");
+      try {
+        const parsed = parseByokLyricsJson(res.raw_text);
+        setPreviewLines(parsed);
+      } catch (parseErr) {
+        setShowRawOutput(true);
+        throw parseErr;
+      }
     } catch (err) {
       const msg =
         typeof err === "string" ? err : err instanceof Error ? err.message : "AI 歌回歌词生成失败";
@@ -451,6 +475,39 @@ export const ByokLyricsModal: React.FC<ByokLyricsModalProps> = ({
               <span className="font-semibold text-[var(--text-primary)]">ASR 转写草稿：</span>
               {asrTranscript.slice(0, 260)}
               {asrTranscript.length > 260 ? "…" : ""}
+            </div>
+          )}
+
+          {rawOutput && (
+            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/40 p-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowRawOutput((v) => !v)}
+                  className="text-[11px] font-medium text-[var(--accent-star)] hover:underline"
+                >
+                  {showRawOutput
+                    ? "收起 AI 原始输出"
+                    : `查看 / 手动编辑 AI 原始输出（${rawOutput.length} 字符）`}
+                </button>
+                {showRawOutput && (
+                  <button
+                    type="button"
+                    onClick={handleReparseRaw}
+                    className="rounded-lg bg-[var(--accent-honey)] px-2.5 py-1 text-[11px] font-semibold text-[#111522] hover:brightness-110"
+                  >
+                    重新解析原始输出
+                  </button>
+                )}
+              </div>
+              {showRawOutput && (
+                <textarea
+                  rows={6}
+                  value={rawOutput}
+                  onChange={(e) => setRawOutput(e.target.value)}
+                  className="mt-2 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 font-mono text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-honey)]"
+                />
+              )}
             </div>
           )}
 

@@ -1,12 +1,12 @@
 # 项目断点状态（SESSION_STATE）
 
-- **最后更新**：2026-12-23 23:25
-- **当前阶段**：`M5.1（v0.5.1）BUG-013 & BUG-014 修复与三段进度条打包完成（待 GLM-ASR+GLM 真机复测）`（双端 BYOK AI 两步通道 `ffmpeg` 转码分段 + 智谱 `GLM-ASR-2512` 25s 分段 + LLM SSE 流式与默认禁用深度思考 + 三段实时进度条；零后端改动）
+- **最后更新**：2026-12-24 00:00
+- **当前阶段**：`M5.1（v0.5.1）BUG-013/014/015 修复与三段进度条/容错解析打包完成（待 GLM-ASR+GLM 终验）`（双端 BYOK AI 两步通道 `ffmpeg` 转码分段 + 智谱 `GLM-ASR-2512` 25s 分段 + LLM SSE 流式与默认禁用深度思考 + 三段实时进度条 + 4 级容错 JSON 解析器；零后端改动）
 - **当前状态**：`阿里云 M5 后端（Alembic head = 0006）已上线健康运行；M5 桌面悬浮歌词 BUG-012 已真机验证通过；v0.5.1 双端已覆盖重打至 release\v0.5.1\，待复测智谱两步歌回三轨生成与三段实时进度条`
 
 ## 1. 关键入口索引（防幻觉精准定位，勿盲扫全仓）
 - 设计文档：[PRD.md](file:///e:/hachi%20player/docs/PRD.md)、[UI_SPEC.md](file:///e:/hachi%20player/docs/UI_SPEC.md)、[API_CONTRACT.md](file:///e:/hachi%20player/docs/API_CONTRACT.md)（已升级至 `v1.6`，完整锁定 M1~M5 全部契约）
-- 问题排查档案：[TROUBLESHOOTING.md](file:///e:/hachi%20player/docs/TROUBLESHOOTING.md)（持续归档 `BUG-001`~`BUG-014` 及后续全部报错、根因与防复发规范）
+- 问题排查档案：[TROUBLESHOOTING.md](file:///e:/hachi%20player/docs/TROUBLESHOOTING.md)（持续归档 `BUG-001`~`BUG-015` 及后续全部报错、根因与防复发规范）
 - 全版本交付档案：`docs/tasks/`（**强制归档规范**：无论后端走 CLI、走 MCP 或纯前端/Rust 改动，每个版本交付完均必须产出统一口径的 `docs/tasks/<阶段>-delivery-report.md`；已完整归档 `m1` ~ `m5.1` 共 12 份全量交付报告，同时保留原始 Codex 后端任务/报告）
 - 前端 Monorepo（Gemini 负责）：
   - 共享层：`frontend/packages/shared/`（含 `types/local.ts`、`types/byok.ts`、`ByokLyricsModal.tsx`、`RangeReanchorModal.tsx`、`utils/lyrics.ts` 区间重锚定与三轨 JSON 解析）
