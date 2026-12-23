@@ -132,7 +132,8 @@ class Track(HasID, Timestamped, CoverPaths, Base):
 
     @property
     def lyrics_supported(self) -> bool:
-        return self.category in ("original", "cover") and self.release_type not in ("stream_cut", "live")
+        # Kept for older clients. Only has_lyrics indicates whether lyrics are present.
+        return True
 
 
 class TrackAlias(HasID, Base):
@@ -180,7 +181,7 @@ class PlayHistory(HasID, Base):
 class TrackLyrics(Base):
     __tablename__ = "track_lyrics"
     __table_args__ = (
-        CheckConstraint("source IN ('lrclib', 'youtube_sub', 'netease', 'manual')", name="lyrics_source"),
+        CheckConstraint("source IN ('lrclib', 'youtube_sub', 'netease', 'manual', 'ai_byok')", name="lyrics_source"),
         CheckConstraint("offset_ms BETWEEN -60000 AND 60000", name="lyrics_offset"),
     )
 

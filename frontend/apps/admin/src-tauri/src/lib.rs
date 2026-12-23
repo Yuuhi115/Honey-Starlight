@@ -1,5 +1,8 @@
+mod byok_ai;
 mod crawler;
 mod tools_manager;
+
+use byok_ai::{run_byok_lyrics_generation, ByokAiRequest, ByokAiResponse};
 
 use crawler::{
     find_first_with_prefix, new_cmd, parse_info_json_metadata, run_ffmpeg_stream,
@@ -496,6 +499,16 @@ async fn install_managed_tools(
     .map_err(|e| format!("工具安装线程异常: {e}"))?
 }
 
+#[tauri::command]
+async fn byok_generate_lyrics(
+    app: AppHandle,
+    request: ByokAiRequest,
+) -> Result<ByokAiResponse, String> {
+    tauri::async_runtime::spawn_blocking(move || run_byok_lyrics_generation(&app, request))
+        .await
+        .map_err(|e| format!("BYOK AI 生成线程异常: {e}"))?
+}
+
 pub fn run() {
     tauri::Builder::default()
         .manage(CrawlerProgressState::default())
@@ -517,7 +530,8 @@ pub fn run() {
             slice_stream_tracks,
             read_local_file_bytes,
             fetch_youtube_subtitles,
-            local_http_get
+            local_http_get,
+            byok_generate_lyrics
         ])
         .run(tauri::generate_context!())
         .expect("error while running Honey & Starlight Studio");

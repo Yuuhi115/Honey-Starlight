@@ -33,10 +33,12 @@ import { useLocalLibrary } from "../state/LocalLibraryContext";
 import { useToast } from "../state/ToastContext";
 
 const TOOL_PREFS_KEY = "hs_player_local_slicer_prefs_v1";
+const DEFAULT_GITHUB_MIRROR = "https://gh-proxy.com/";
 
 interface SlicerPrefs {
   proxyUrl: string;
   githubMirror: string;
+  githubMirrorTouched?: boolean;
   cookiesPath: string;
   qualityMode: SliceQualityMode;
 }
@@ -53,17 +55,34 @@ function loadPrefs(): SlicerPrefs {
   try {
     const raw = localStorage.getItem(TOOL_PREFS_KEY);
     if (!raw) {
-      return { proxyUrl: "", githubMirror: "", cookiesPath: "", qualityMode: "m4a_192k" };
+      return {
+        proxyUrl: "",
+        githubMirror: DEFAULT_GITHUB_MIRROR,
+        githubMirrorTouched: false,
+        cookiesPath: "",
+        qualityMode: "m4a_192k",
+      };
     }
+    const parsed = JSON.parse(raw) as Partial<SlicerPrefs>;
+    const legacyEmptyUntouched =
+      parsed.githubMirrorTouched === undefined && !(parsed.githubMirror ?? "").trim();
     return {
-      proxyUrl: "",
-      githubMirror: "",
-      cookiesPath: "",
-      qualityMode: "m4a_192k",
-      ...(JSON.parse(raw) as Partial<SlicerPrefs>),
+      proxyUrl: parsed.proxyUrl ?? "",
+      githubMirror: legacyEmptyUntouched
+        ? DEFAULT_GITHUB_MIRROR
+        : (parsed.githubMirror ?? DEFAULT_GITHUB_MIRROR),
+      githubMirrorTouched: parsed.githubMirrorTouched ?? !legacyEmptyUntouched,
+      cookiesPath: parsed.cookiesPath ?? "",
+      qualityMode: parsed.qualityMode ?? "m4a_192k",
     };
   } catch {
-    return { proxyUrl: "", githubMirror: "", cookiesPath: "", qualityMode: "m4a_192k" };
+    return {
+      proxyUrl: "",
+      githubMirror: DEFAULT_GITHUB_MIRROR,
+      githubMirrorTouched: false,
+      cookiesPath: "",
+      qualityMode: "m4a_192k",
+    };
   }
 }
 
@@ -408,12 +427,38 @@ export const LocalSlicerTab: React.FC = () => {
             placeholder="代理地址（可选，留空跟随系统，如 http://127.0.0.1:7890）"
             className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 outline-none"
           />
-          <input
-            value={prefs.githubMirror}
-            onChange={(e) => updatePrefs({ githubMirror: e.target.value })}
-            placeholder="GitHub 加速镜像前缀（可选，如 https://gh-proxy.com/）"
-            className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 outline-none"
-          />
+          <div className="flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1">
+            <input
+              value={prefs.githubMirror}
+              onChange={(e) =>
+                updatePrefs({ githubMirror: e.target.value, githubMirrorTouched: true })
+              }
+              placeholder="GitHub 镜像前缀（留空直连，默认 https://gh-proxy.com/）"
+              className="min-w-0 flex-1 bg-transparent py-0.5 outline-none"
+            />
+            {prefs.githubMirror.trim() !== DEFAULT_GITHUB_MIRROR && (
+              <button
+                type="button"
+                onClick={() =>
+                  updatePrefs({ githubMirror: DEFAULT_GITHUB_MIRROR, githubMirrorTouched: false })
+                }
+                title="恢复默认加速镜像 https://gh-proxy.com/"
+                className="shrink-0 rounded-md px-1.5 py-0.5 text-[10px] text-[var(--accent-honey)] hover:bg-[var(--accent-honey-soft)]"
+              >
+                默认
+              </button>
+            )}
+            {prefs.githubMirror.trim() && (
+              <button
+                type="button"
+                onClick={() => updatePrefs({ githubMirror: "", githubMirrorTouched: true })}
+                title="清空镜像前缀，改走直连 GitHub"
+                className="shrink-0 rounded-md px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)] hover:bg-[var(--bg-surface)]"
+              >
+                直连
+              </button>
+            )}
+          </div>
           <input
             value={prefs.cookiesPath}
             onChange={(e) => updatePrefs({ cookiesPath: e.target.value })}

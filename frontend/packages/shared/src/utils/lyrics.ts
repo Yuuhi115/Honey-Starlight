@@ -198,3 +198,130 @@ export function findActiveLyricIndex(
   }
   return ans;
 }
+
+export interface RangeReanchorOptions {
+  mode: "shift" | "linear";
+  newStartMs: number;
+  newEndMs?: number;
+}
+
+/**
+ * 区间重锚定（M5）：对选定行区间 [startIdx, endIdx] 做整体平移或双锚点按比例线性重排。
+ */
+export function reanchorLyricRange(
+  lines: LyricLine[],
+  startIdx: number,
+  endIdx: number,
+  options: RangeReanchorOptions
+): LyricLine[] {
+  if (lines.length === 0) return lines;
+  const lo = Math.max(0, Math.min(startIdx, endIdx));
+  const hi = Math.min(lines.length - 1, Math.max(startIdx, endIdx));
+  const newStart = Math.max(0, Math.round(options.newStartMs));
+  const next = lines.map((l) => ({ ...l }));
+
+  if (options.mode === "shift") {
+    const delta = newStart - next[lo].time_ms;
+    for (let i = lo; i <= hi; i++) {
+      next[i].time_ms = Math.max(0, Math.round(next[i].time_ms + delta));
+    }
+    return next;
+  }
+
+  const newEnd = Math.max(newStart, Math.round(options.newEndMs ?? newStart));
+  if (lo === hi) {
+    next[lo].time_ms = newStart;
+    return next;
+  }
+
+  const oldStart = next[lo].time_ms;
+  const oldEnd = next[hi].time_ms;
+  const oldSpan = oldEnd - oldStart;
+  const newSpan = newEnd - newStart;
+
+  for (let i = lo; i <= hi; i++) {
+    const ratio = oldSpan > 0 ? (next[i].time_ms - oldStart) / oldSpan : (i - lo) / (hi - lo);
+    const clampedRatio = Math.max(0, Math.min(1, ratio));
+    next[i].time_ms = Math.max(0, Math.round(newStart + clampedRatio * newSpan));
+  }
+  return next;
+}
+
+function stripLeadingTimestamp(raw: string): string {
+  return raw.replace(/^(?:\[\d{1,3}:\d{1,2}(?:[.,]\d{1,3})?\]\s*)+/, "").trim();
+}
+
+/**
+ * 解析 BYOK AI 输出的三轨纯文本 JSON（容错处理 markdown 代码块或包装对象），
+ * 严格按网易云三轨结构对齐输出 LyricLine[]（time_ms 统一初始化为 0 交由人工敲空格打点）。
+ */
+export function parseByokLyricsJson(raw: string): LyricLine[] {
+  const cleaned = raw.trim();
+  if (!cleaned) {
+    throw new Error("AI 返回内容为空");
+  }
+
+  const candidates: string[] = [];
+  const fenceMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fenceMatch?.[1]) {
+    candidates.push(fenceMatch[1].trim());
+  }
+  const firstArr = cleaned.indexOf("[");
+  const lastArr = cleaned.lastIndexOf("]");
+  if (firstArr >= 0 && lastArr > firstArr) {
+    candidates.push(cleaned.slice(firstArr, lastArr + 1));
+  }
+  candidates.push(cleaned);
+
+  let parsed: unknown = null;
+  let lastErr: unknown = null;
+  for (const cand of candidates) {
+    try {
+      parsed = JSON.parse(cand);
+      break;
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+
+  if (!parsed) {
+    const msg = lastErr instanceof Error ? lastErr.message : String(lastErr ?? "");
+    throw new Error(`无法解析 AI 返回的 JSON 结构：${msg.slice(0, 120)}`);
+  }
+
+  const arr = Array.isArray(parsed)
+    ? parsed
+    : typeof parsed === "object" && parsed !== null && Array.isArray((parsed as { lines?: unknown }).lines)
+      ? (parsed as { lines: unknown[] }).lines
+      : null;
+
+  if (!arr || arr.length === 0) {
+    throw new Error("AI 返回的 JSON 中未包含有效歌词行数组");
+  }
+
+  const result: LyricLine[] = [];
+  for (const item of arr) {
+    if (!item || typeof item !== "object") continue;
+    const obj = item as Record<string, unknown>;
+    const rawText = String(obj.text ?? obj.original ?? obj.ja ?? "").trim();
+    const text = stripLeadingTimestamp(rawText);
+    if (!text) continue;
+    const rawTrans = obj.translation ?? obj.zh ?? obj.cn ?? null;
+    const rawRomaji = obj.romaji ?? obj.romanization ?? null;
+    const translation =
+      typeof rawTrans === "string" && rawTrans.trim() ? stripLeadingTimestamp(rawTrans) : null;
+    const romaji =
+      typeof rawRomaji === "string" && rawRomaji.trim() ? stripLeadingTimestamp(rawRomaji) : null;
+    result.push({
+      time_ms: 0,
+      text,
+      translation,
+      romaji,
+    });
+  }
+
+  if (result.length === 0) {
+    throw new Error("解析后有效歌词行数为 0，请检查 Skill Prompt 或重试");
+  }
+  return result;
+}

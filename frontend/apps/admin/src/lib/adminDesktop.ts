@@ -1,4 +1,9 @@
-import type { ManagedToolsStatus, ToolInstallProgress } from "@honey-starlight/shared";
+import type {
+  ByokAiConfig,
+  ByokGenerateResult,
+  ManagedToolsStatus,
+  ToolInstallProgress,
+} from "@honey-starlight/shared";
 
 interface TauriInternals {
   invoke: <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
@@ -198,5 +203,37 @@ export async function localHttpGet(
     url,
     proxyUrl: proxyUrl?.trim() || null,
     referer: referer?.trim() || null,
+  });
+}
+
+export async function invokeByokGenerateLyricsAdmin(args: {
+  config: ByokAiConfig;
+  trackTitle: string;
+  originalArtist?: string | null;
+  referenceLyrics?: string;
+  audioUrl?: string;
+  audioFilePath?: string;
+}): Promise<ByokGenerateResult> {
+  return invokeTauri<ByokGenerateResult>("byok_generate_lyrics", {
+    request: {
+      mode: args.config.mode,
+      multimodalProvider: args.config.multimodalProvider,
+      mmBaseUrl: args.config.mmBaseUrl,
+      mmApiKey: args.config.mmApiKey,
+      mmModel: args.config.mmModel,
+      asrBaseUrl: args.config.asrBaseUrl,
+      asrApiKey: args.config.asrApiKey,
+      asrModel: args.config.asrModel,
+      llmBaseUrl: args.config.llmBaseUrl,
+      llmApiKey: args.config.llmApiKey,
+      llmModel: args.config.llmModel,
+      proxyUrl: args.config.proxyUrl.trim() || null,
+      skillPrompt: args.config.skillPrompt,
+      trackTitle: args.trackTitle,
+      originalArtist: args.originalArtist || null,
+      referenceLyrics: args.referenceLyrics || null,
+      audioFilePath: args.audioFilePath || null,
+      audioUrl: args.audioUrl || null,
+    },
   });
 }

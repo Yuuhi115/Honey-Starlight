@@ -95,6 +95,17 @@ export const pickAudioFilesDialog = (): Promise<string[]> =>
 export const pickImageFileDialog = (): Promise<string | null> =>
   invokeTauri<string | null>("pick_image_file_dialog");
 
+export const saveBinaryFileDialog = (
+  defaultName: string,
+  filter: string,
+  bytes: Uint8Array
+): Promise<string | null> =>
+  invokeTauri<string | null>("save_binary_file_dialog", {
+    defaultName,
+    filter,
+    bytes: Array.from(bytes),
+  });
+
 export const localListTracks = (): Promise<LocalTrackRecord[]> =>
   isTauriRuntime() ? invokeTauri<LocalTrackRecord[]>("local_list_tracks") : Promise.resolve([]);
 

@@ -1,14 +1,17 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ByokLyricsModal,
   findActiveLyricIndex,
   formatDuration,
   formatLyricTime,
   parseLyricTime,
+  RangeReanchorModal,
   type LyricLine,
   type LyricsSource,
   type LocalTrackRecord,
 } from "@honey-starlight/shared";
-import { ArrowUpDown, Keyboard, Pause, Play, Plus, RotateCcw, Save, Search, Trash2 } from "lucide-react";
+import { ArrowUpDown, Keyboard, Pause, Play, Plus, RotateCcw, Save, Search, SlidersHorizontal, Sparkles, Trash2 } from "lucide-react";
+import { invokeByokGenerateLyrics } from "../lib/desktopLyricsBridge";
 import {
   convertLocalFileSrc,
   localDeleteLyrics,
@@ -36,6 +39,8 @@ export const LocalLyricsStudioTab: React.FC<LocalLyricsStudioTabProps> = ({ init
   const [selectedRow, setSelectedRow] = useState(0);
   const [saving, setSaving] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
+  const [showByok, setShowByok] = useState(false);
+  const [showReanchor, setShowReanchor] = useState(false);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
@@ -120,6 +125,15 @@ export const LocalLyricsStudioTab: React.FC<LocalLyricsStudioTabProps> = ({ init
       if (e.code === "Space") {
         e.preventDefault();
         stampCurrentRow();
+      } else if (e.code === "Backspace" || e.code === "ArrowLeft") {
+        e.preventDefault();
+        setSelectedRow((idx) => Math.max(0, idx - 1));
+        const el = audioRef.current;
+        if (el) {
+          const target = Math.max(0, el.currentTime - 1.5);
+          el.currentTime = target;
+          setCurrentTimeSec(target);
+        }
       }
     };
     window.addEventListener("keydown", onKey);
@@ -269,6 +283,23 @@ export const LocalLyricsStudioTab: React.FC<LocalLyricsStudioTabProps> = ({ init
                   className="inline-flex items-center gap-1 rounded-xl bg-[var(--accent-star-soft)] px-3 py-1.5 font-medium text-[var(--accent-star)]"
                 >
                   <Search size={12} /> 搜歌词 / 导入 .lrc
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowByok(true)}
+                  className="inline-flex items-center gap-1 rounded-xl bg-[var(--accent-honey-soft)] px-3 py-1.5 font-medium text-[var(--accent-honey)] hover:brightness-110"
+                  title="使用本机自备 AI API Key 识别歌回歌词、笑场与口播，输出三轨纯文本"
+                >
+                  <Sparkles size={12} /> AI 歌回三轨
+                </button>
+                <button
+                  type="button"
+                  disabled={lines.length === 0}
+                  onClick={() => setShowReanchor(true)}
+                  className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] px-2.5 py-1.5 hover:border-[var(--accent-honey)] disabled:opacity-40"
+                  title="选中起止行做整体平移或双锚点线性重排"
+                >
+                  <SlidersHorizontal size={12} /> 区间重锚定
                 </button>
                 <button
                   type="button"
@@ -465,6 +496,45 @@ export const LocalLyricsStudioTab: React.FC<LocalLyricsStudioTabProps> = ({ init
                 setSelectedRow(0);
                 notify(`已导入 ${imported.length} 行歌词，记得点击「保存到本机」`, "success");
               }}
+            />
+
+            <ByokLyricsModal
+              open={showByok}
+              storageKey="hs_player_byok_ai_config_v1"
+              trackTitle={selected.title}
+              originalArtist={selected.original_artist}
+              onGenerate={({ config, referenceLyrics }) =>
+                invokeByokGenerateLyrics({
+                  config,
+                  trackTitle: selected.title,
+                  originalArtist: selected.original_artist,
+                  referenceLyrics,
+                  audioFilePath: selected.audio_path,
+                })
+              }
+              onImport={(imported, mode) => {
+                setLines((prev) => (mode === "append" ? [...prev, ...imported] : imported));
+                setSource("ai_byok");
+                if (mode === "replace") setSelectedRow(0);
+                setTapMode(true);
+                notify(
+                  `已导入 ${imported.length} 行 AI 三轨文本并开启打点模式：按 Space 打点，Backspace 回退并倒带 1.5s`,
+                  "success"
+                );
+              }}
+              onClose={() => setShowByok(false)}
+            />
+
+            <RangeReanchorModal
+              open={showReanchor}
+              lines={lines}
+              defaultStartIdx={selectedRow}
+              currentTimeMs={Math.round(currentTimeSec * 1000)}
+              onApply={(next, summary) => {
+                setLines(next);
+                notify(summary, "success");
+              }}
+              onClose={() => setShowReanchor(false)}
             />
           </>
         )}

@@ -42,10 +42,6 @@ export const SyncedLyricsPanel: React.FC<SyncedLyricsPanelProps> = ({
 
   useEffect(() => {
     setLocalOffsetMs(0);
-    if (!track.lyrics_supported) {
-      setLyrics(null);
-      return;
-    }
     let cancelled = false;
     setLoading(true);
     void (async () => {
@@ -81,7 +77,7 @@ export const SyncedLyricsPanel: React.FC<SyncedLyricsPanelProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [api, track.id, track.lyrics_supported]);
+  }, [api, track.id]);
 
   const totalOffsetMs = (lyrics?.offset_ms ?? 0) + localOffsetMs;
   const activeIdx = useMemo(
@@ -107,23 +103,6 @@ export const SyncedLyricsPanel: React.FC<SyncedLyricsPanelProps> = ({
     });
   }, [activeIdx]);
 
-  if (!track.lyrics_supported) {
-    return (
-      <div className="hs-glass flex h-[430px] flex-col items-center justify-center rounded-3xl p-8 text-center">
-        <Sparkles size={26} className="mb-3 text-[var(--accent-honey)]" />
-        <p className="text-base font-medium text-[var(--text-primary)]">现场 / 歌回版暂不提供歌词同步</p>
-        <p className="mt-2 max-w-sm text-xs leading-relaxed text-[var(--text-secondary)]">
-          当前版本歌词系统仅面向 HACHI 原创曲（Original）与翻唱曲（Cover），愿你在深夜星光里静静听歌。
-        </p>
-        {track.notes && (
-          <p className="mt-5 rounded-xl bg-[var(--bg-elevated)] px-4 py-2 text-xs text-[var(--text-secondary)]">
-            备注：{track.notes}
-          </p>
-        )}
-      </div>
-    );
-  }
-
   if (loading) {
     return (
       <div className="hs-glass flex h-[430px] items-center justify-center rounded-3xl text-xs text-[var(--text-secondary)]">
@@ -133,15 +112,23 @@ export const SyncedLyricsPanel: React.FC<SyncedLyricsPanelProps> = ({
   }
 
   if (!lyrics || !lyrics.has_lyrics || lyrics.lines.length === 0) {
+    const isLive = track.release_type === "stream_cut" || track.release_type === "live" || track.category === "live";
     return (
       <div className="hs-glass flex h-[430px] flex-col items-center justify-center rounded-3xl p-8 text-center">
         <Sparkles size={24} className="mb-3 text-[var(--accent-honey)]/80" />
-        <p className="text-base font-medium text-[var(--text-primary)]">暂无时间轴歌词</p>
+        <p className="text-base font-medium text-[var(--text-primary)]">
+          {isLive ? "歌回 / 现场版暂未配词" : "暂无时间轴歌词"}
+        </p>
         <p className="mt-2 max-w-sm text-xs leading-relaxed text-[var(--text-secondary)]">
           {isLocalTrack(track)
-            ? "可在「本地曲库与工作室 → 本地歌词工作室」中检索网易云/LRCLIB 或导入 .lrc 配词。"
-            : "管理员在 Studio 歌词工作室配置并保存后，这里将自动呈现日文原文、中文译文与罗马音同步滚动歌词。"}
+            ? "可在「本地曲库与工作室 → 本地歌词工作室」中使用 BYOK AI 歌回三轨生成、检索网易云/LRCLIB 或导入 .lrc 配词。"
+            : "管理员在 Studio 歌词工作室配置并保存后（含 M5 歌回 AI 配词），这里与桌面悬浮歌词将自动呈现同步三轨歌词。"}
         </p>
+        {track.notes && (
+          <p className="mt-5 rounded-xl bg-[var(--bg-elevated)] px-4 py-2 text-xs text-[var(--text-secondary)]">
+            备注：{track.notes}
+          </p>
+        )}
       </div>
     );
   }

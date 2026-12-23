@@ -1,9 +1,11 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { formatDuration } from "@honey-starlight/shared";
 import {
+  Captions,
   CheckCircle2,
   Heart,
   ListMusic,
+  Lock,
   Maximize2,
   MessageSquare,
   Music2,
@@ -14,17 +16,72 @@ import {
   Shuffle,
   SkipBack,
   SkipForward,
+  Unlock,
   Volume2,
 } from "lucide-react";
+import { isTauriRuntime } from "../lib/desktop";
+import {
+  desktopLyricsGetState,
+  desktopLyricsToggle,
+  desktopLyricsToggleLocked,
+} from "../lib/desktopLyricsBridge";
 import { useAuth } from "../state/AuthContext";
 import { usePlayer } from "../state/PlayerContext";
 import { useSettings } from "../state/SettingsContext";
+import { useToast } from "../state/ToastContext";
 
 const RATES = [0.75, 1.0, 1.25, 1.5, 2.0];
 
 export const MiniPlayer: React.FC = () => {
   const { api } = useAuth();
   const { cachedIds } = useSettings();
+  const { notify } = useToast();
+  const desktopReady = isTauriRuntime();
+  const [lyricsVisible, setLyricsVisible] = useState(false);
+  const [lyricsLocked, setLyricsLocked] = useState(false);
+
+  useEffect(() => {
+    if (!desktopReady) return;
+    let alive = true;
+    const sync = () => {
+      void desktopLyricsGetState().then((snap) => {
+        if (!alive || !snap) return;
+        setLyricsVisible(snap.visible);
+        setLyricsLocked(snap.locked);
+      });
+    };
+    sync();
+    const timer = window.setInterval(sync, 900);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [desktopReady]);
+
+  const handleToggleDesktopLyrics = async () => {
+    try {
+      const snap = await desktopLyricsToggle();
+      setLyricsVisible(snap.visible);
+      setLyricsLocked(snap.locked);
+    } catch (err) {
+      notify(typeof err === "string" ? err : err instanceof Error ? err.message : "切换桌面歌词失败", "error");
+    }
+  };
+
+  const handleToggleLyricsLock = async () => {
+    try {
+      const snap = await desktopLyricsToggleLocked();
+      setLyricsLocked(snap.locked);
+      notify(
+        snap.locked
+          ? "桌面歌词已锁定鼠标穿透（按 Ctrl+Alt+L 或从托盘随时解锁）"
+          : "已解除桌面歌词穿透锁定，可拖动位置",
+        "info"
+      );
+    } catch (err) {
+      notify(typeof err === "string" ? err : err instanceof Error ? err.message : "切换锁定失败", "error");
+    }
+  };
   const {
     currentTrack,
     isPlaying,
@@ -165,7 +222,7 @@ export const MiniPlayer: React.FC = () => {
         </div>
       </div>
 
-      <div className="flex w-56 items-center justify-end gap-2.5">
+      <div className="flex w-72 items-center justify-end gap-2">
         <button
           type="button"
           onClick={cycleRate}
@@ -174,6 +231,41 @@ export const MiniPlayer: React.FC = () => {
         >
           {playbackRate.toFixed(playbackRate === 1 || playbackRate === 2 ? 1 : 2)}x
         </button>
+
+        {desktopReady && (
+          <div className="flex items-center gap-0.5">
+            <button
+              type="button"
+              onClick={() => void handleToggleDesktopLyrics()}
+              className={`rounded-lg p-1.5 transition ${
+                lyricsVisible
+                  ? "bg-[var(--accent-honey-soft)] text-[var(--accent-honey)]"
+                  : "text-[var(--text-secondary)] hover:text-[var(--accent-honey)]"
+              }`}
+              title={lyricsVisible ? "隐藏桌面悬浮歌词" : "开启 Windows 桌面悬浮歌词"}
+            >
+              <Captions size={15} />
+            </button>
+            {lyricsVisible && (
+              <button
+                type="button"
+                onClick={() => void handleToggleLyricsLock()}
+                className={`rounded-lg p-1 transition ${
+                  lyricsLocked
+                    ? "text-[var(--accent-honey)] hover:bg-[var(--accent-honey-soft)]"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                }`}
+                title={
+                  lyricsLocked
+                    ? "桌面歌词已锁定穿透（点击解锁 / 快捷键 Ctrl+Alt+L）"
+                    : "锁定桌面歌词鼠标穿透（Ctrl+Alt+L）"
+                }
+              >
+                {lyricsLocked ? <Lock size={13} /> : <Unlock size={13} />}
+              </button>
+            )}
+          </div>
+        )}
 
         <div className="flex items-center gap-1.5">
           <Volume2 size={15} className="text-[var(--text-secondary)]" />

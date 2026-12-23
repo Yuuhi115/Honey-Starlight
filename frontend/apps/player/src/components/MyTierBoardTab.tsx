@@ -7,10 +7,11 @@ import {
   type TrackSummary,
   type UserTierBoard,
 } from "@honey-starlight/shared";
-import { Check, ChevronDown, Minus, Music2, Play, Plus, RotateCcw, Save, Search } from "lucide-react";
+import { Check, ChevronDown, ImageDown, Minus, Music2, Play, Plus, RotateCcw, Save, Search } from "lucide-react";
 import { useAuth } from "../state/AuthContext";
 import { usePlayer } from "../state/PlayerContext";
 import { useToast } from "../state/ToastContext";
+import { TierExportModal } from "./TierExportModal";
 
 const DEFAULT_TIER_PRESETS: { label: string; color: string }[] = [
   { label: "S+", color: "#F59E0B" },
@@ -49,9 +50,10 @@ export const MyTierBoardTab: React.FC<MyTierBoardTabProps> = ({
   initialFilterQuery = "",
   onBoardSaved,
 }) => {
-  const { api } = useAuth();
+  const { api, user } = useAuth();
   const { playTrack } = usePlayer();
   const { notify } = useToast();
+  const [exportOpen, setExportOpen] = useState(false);
 
   const [tiers, setTiers] = useState<EditableTier[]>(() =>
     board.tiers.map((t) => ({ tier_index: t.tier_index, label: t.label, color: t.color }))
@@ -253,6 +255,13 @@ export const MyTierBoardTab: React.FC<MyTierBoardTabProps> = ({
               <RotateCcw size={12} /> 撤销未保存
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => setExportOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 font-medium text-[var(--text-primary)] hover:border-[var(--accent-honey)]"
+          >
+            <ImageDown size={13} className="text-[var(--accent-honey)]" /> 导出分享长图
+          </button>
           <button
             type="button"
             disabled={saving}
@@ -598,6 +607,17 @@ export const MyTierBoardTab: React.FC<MyTierBoardTabProps> = ({
           </div>,
           document.body
         )}
+      <TierExportModal
+        open={exportOpen}
+        posterInput={{
+          tiers,
+          buckets,
+          trackMap,
+          resolveCoverUrl: (rel) => api.resolveAssetUrl(rel),
+          nickname: user?.nickname || "HACHI 听众",
+        }}
+        onClose={() => setExportOpen(false)}
+      />
     </div>
   );
 };

@@ -16,6 +16,7 @@ interface LyricsAudioBarProps {
   onSeekSec: (sec: number) => void;
   onToggleTapMode: () => void;
   onStampCurrentRow: () => void;
+  onStepBackAndRewind?: () => void;
 }
 
 const RATES = [0.5, 0.75, 1, 1.25, 1.5];
@@ -34,6 +35,7 @@ export const LyricsAudioBar: React.FC<LyricsAudioBarProps> = ({
   onSeekSec,
   onToggleTapMode,
   onStampCurrentRow,
+  onStepBackAndRewind,
 }) => {
   useEffect(() => {
     if (!tapMode) return;
@@ -43,11 +45,14 @@ export const LyricsAudioBar: React.FC<LyricsAudioBarProps> = ({
       if (e.code === "Space") {
         e.preventDefault();
         onStampCurrentRow();
+      } else if (e.code === "Backspace" || e.code === "ArrowLeft") {
+        e.preventDefault();
+        onStepBackAndRewind?.();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [tapMode, onStampCurrentRow]);
+  }, [tapMode, onStampCurrentRow, onStepBackAndRewind]);
 
   return (
     <div className="hs-glass flex flex-wrap items-center gap-3 rounded-2xl px-4 py-2.5 text-xs">
@@ -111,10 +116,10 @@ export const LyricsAudioBar: React.FC<LyricsAudioBarProps> = ({
             ? "border-[var(--accent-honey)] bg-[var(--accent-honey)] text-[#120d05]"
             : "border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
         }`}
-        title="开启后，非输入框焦点下按空格键即可把当前播放时间打入选中行并自动跳到下一行"
+        title="开启后：按 Space 把当前时间打入选中行并下移，按 Backspace 回退上一行并倒带 1.5s 重打"
       >
         <Sparkles size={13} />
-        {tapMode ? "空格打点中（按 Space）" : "开启空格打点"}
+        {tapMode ? "打点中（Space 打点 / Backspace 退回）" : "开启空格打点"}
       </button>
     </div>
   );

@@ -1,9 +1,9 @@
 # Honey & Starlight — 前后端接口契约（API_CONTRACT）
 
-- **文档版本**：v1.5（对应产品 `v0.4.2`）
+- **文档版本**：v1.6（对应产品 `v0.5.0` / M5 规划锁版）
 - **接口前缀**：`/api/v1`（健康检查 `/api/v1/health` 与引导配置 `/api/v1/config/bootstrap` 公开，其余除登录/注册外均需鉴权）
 - **通信协议**：HTTP/JSON（`Content-Type: application/json; charset=utf-8`），文件上传使用 `multipart/form-data`，时间格式统一 ISO 8601 UTC（如 `2026-12-17T00:00:00Z`），主键统一使用 `UUID` 字符串（或明确指定的短 ID）。
-- **里程碑标注**：每个模块明确标注 `[M1]` / `[M2]` / `[M3]` / `[M4]`，严格按阶段实现与验收。
+- **里程碑标注**：每个模块明确标注 `[M1]` / `[M2]` / `[M3]` / `[M4]` / `[M5]`，严格按阶段实现与验收。
 
 ---
 
@@ -123,7 +123,7 @@
   - `category`: `"original" | "cover" | "live" | "collab"`
   - `vocal`: `"solo" | "duet" | "chorus"`
   - `status`: `"draft" | "published"`
-  - `lyrics_supported`（派生布尔值）：当 `category` 为 `"original"` 或 `"cover"` 且 `release_type != "stream_cut"` 且 `release_type != "live"` 时为 `true`，否则为 `false`（歌回切片与现场版首期不启用歌词匹配）。
+  - `lyrics_supported`（派生布尔值）：M2~M4 仅对 `original`/`cover` 非现场切片返回 `true`；**自 M5（`v0.5.0`）起全面放开全类型曲目（含 `live` / `stream_cut` 歌回切片）支持歌词，`lyrics_supported` 统一返回 `true`**（保留该字段维持老客户端反序列化兼容，未配词曲目由 `has_lyrics: false` 区分）。
   - `community_avg_score` / `community_rating_count`（M3 字段，M1/M2 默认返回 `null` / `0`）：全站活跃用户梯度表归一化到 10 分制后的平均分与有效评分人数。
 
 ### 接口清单
@@ -155,9 +155,9 @@
 
 ---
 
-## 5. 歌词接口（仅面向 Original / Cover 曲目）`[M2]`
+## 5. 歌词接口（M2 面向 Original/Cover，M5 全面开放含歌回/现场全类型曲目）`[M2 / M5]`
 
-> **范围约定**：歌词检索与写入接口面向 `lyrics_supported == true`（即 `original` / `cover` 非现场切片）曲目；若对 `live` / `stream_cut` 曲目调用 `PUT /api/v1/admin/tracks/{track_id}/lyrics`，服务端返回 `400 LYRICS_NOT_SUPPORTED`（提示“本版不对歌回/现场切片启用歌词系统”）；`GET /api/v1/tracks/{track_id}/lyrics` 返回 `has_lyrics: false, lyrics_supported: false, lines: []`。
+> **范围约定（M5 升级）**：自 M5（`v0.5.0`）起全面解除 `live` / `stream_cut` 曲目的歌词拦截，所有曲目均满足 `lyrics_supported == true`；管理员可对任意云端曲目（含歌回切片）调用 `PUT /api/v1/admin/tracks/{track_id}/lyrics` 保存歌词，用户端调用 `GET /api/v1/tracks/{track_id}/lyrics` 即可正常拉取并同步播放（未配词时返回 `has_lyrics: false, lyrics_supported: true, lines: []`）。同时通过 Alembic 无损微迁移 **`0006`** 扩展 `track_lyrics.source` 约束以新增 `"ai_byok"` 来源标签。
 
 ### 歌词行结构 `LyricLine`
 ```json
@@ -171,10 +171,10 @@
 
 ### 接口清单
 - `GET /api/v1/tracks/{track_id}/lyrics`（需鉴权）：
-  - 若无歌词或该曲目不适用歌词，返回 `200` 且 `{ "track_id": "...", "lyrics_supported": true, "has_lyrics": false, "offset_ms": 0, "has_translation": false, "has_romaji": false, "source": null, "lines": [] }`。
+  - 若无歌词，返回 `200` 且 `{ "track_id": "...", "lyrics_supported": true, "has_lyrics": false, "offset_ms": 0, "has_translation": false, "has_romaji": false, "source": null, "lines": [] }`。
   - 若有歌词返回按 `time_ms` 升序排列的 `lines` 数组。
 - `PUT /api/v1/admin/tracks/{track_id}/lyrics`（仅管理员）：
-  - 请求体：`{ "offset_ms": 0, "source": "lrclib" | "youtube_sub" | "netease" | "manual", "lines": LyricLine[] }`
+  - 请求体：`{ "offset_ms": 0, "source": "lrclib" | "youtube_sub" | "netease" | "manual" | "ai_byok", "lines": LyricLine[] }`（`"ai_byok"` 为 M5 新增，经迁移 `0006` 放开 DB `CheckConstraint`）
   - 后端同步更新曲目 `has_lyrics` 标记，返回保存后的完整歌词对象。
 - `DELETE /api/v1/admin/tracks/{track_id}/lyrics`（仅管理员）→ `204` 并置 `has_lyrics = false`。
 - `GET /api/v1/admin/lyrics/search?title=<title>&artist=<original_artist>&provider=all`（仅管理员）：
@@ -420,5 +420,34 @@
   1. `yt-dlp.exe`（GitHub Releases 官方 PyInstaller 单文件版）；
   2. `ffmpeg.exe` + `ffprobe.exe`（GitHub `FFmpeg-Builds` 官方静态构建 `ffmpeg-master-latest-win64-gpl.zip` 解压提取，与 `yt-dlp`/`deno` 共用可选 GitHub 镜像加速前缀）；
   3. **JS 运行时防踩坑（避开 M1 YouTube EJS 失败问题）**：先检测系统 PATH 或工具目录是否已有 `node.exe` / `deno.exe`；若两者皆无，自动下载独立单文件 `deno.exe` 并在执行 `yt-dlp` 时显式注入 `--js-runtimes deno:<path>`（或 `node:<path>`）。
-- 下载能力：在 Rust 后台异步线程执行，支持**代理地址**（默认留空跟随系统/直连）、**可选 GitHub 下载加速镜像前缀**、实时汇报下载阶段与百分比进度，并保留手动覆盖路径作为离线兜底。
+- 下载能力：在 Rust 后台异步线程执行，支持**代理地址**（默认留空跟随系统/直连）、**GitHub 下载加速镜像前缀**（**M5 起用户端默认预填 `https://gh-proxy.com/`**，支持自定义修改、一键恢复默认与清空走直连；**管理员端保持默认留空**）、实时汇报下载阶段与百分比进度，并保留手动覆盖路径作为离线兜底。
 - 用户端本地在线采集包含 `local_crawl_single_track`（M4.1 单曲链接获取）与 `local_slice_stream`（歌回批量切片）两个纯本机 Rust 命令，均提供音质切换参数 `quality_mode: "m4a_192k" | "original"`（标准 192k M4A / 保留原音质），切片模式另支持 `auto_create_playlist: bool`；全程仅落盘本机曲库，**零后端接口变更**。
+
+---
+
+## 10. M5 客户端专属能力契约（纯本机 / 零新增云端表）`[M5]`
+
+> **架构边界**：除第 5 节的后端 `0006` 轻量歌词约束放开外，M5 的梯度长图导出、Windows 穿透桌面悬浮歌词、用户端默认镜像及 BYOK AI 歌回转写均在**客户端本地**完成；所有外部 AI API Key 严格仅存于本机存储，绝不上传至阿里云后端。
+
+### 10.1 梯度表分享长图导出（用户端）
+- 离屏 Canvas 2D 渲染规范：**固定画布宽度 `2000px`，最小画布高度 `1200px`，曲目溢出时向下自动延展高度（自适应长图）**；
+- 输出格式：`image/png`，支持 Tauri 原生保存文件对话框写入磁盘（`save_binary_file`）与一键写入系统剪贴板。
+
+### 10.2 Windows 透明置顶点击穿透桌面悬浮歌词（用户端）
+- Tauri v2 独立副窗口：`label = "desktop-lyrics"`，透明无边框（`transparent: true, decorations: false, alwaysOnTop: true, skipTaskbar: true`）；
+- 状态同步：主窗口播放状态、当前曲目、实时播放时间戳与解析后的三轨歌词通过 Tauri 事件/状态桥实时同步至 `desktop-lyrics` 窗口（支持云端曲目与 `local:` 本机曲目）；副窗口播控按钮反向触发主窗口动作；
+- 点击穿透与防锁死：调用 `window.set_ignore_cursor_events(locked)`；全局快捷键默认注册 **`Ctrl + Alt + L`** 切换锁定状态，并与系统托盘右键菜单、主窗口按钮/设置页三路状态强一致；
+- 默认展示配置：`display_mode = "text_translation"`（双行：日语原文 + 中文译文），支持切换 `text_only` / `text_translation` / `text_romaji` / `all_three`，并持久化字号、透明度与窗口坐标。
+
+### 10.3 BYOK AI 歌回三轨纯文本生成与区间重锚定（管理员端 + 用户端共用）
+- **本机配置存储**：AI Provider 配置文件独立落盘本机（不提交云端、不进入日志）：
+  - `mode`: `"multimodal_single"`（原生音频直出，如 Gemini 2.5 Flash / Qwen-Omni）| `"asr_plus_llm"`（两步串联，如 `GLM-ASR-2512` / Whisper 兼容 + `GLM-5.3-Flash` / OpenAI 兼容）；
+  - 每通道配置 `base_url`、`api_key`、`model`、`proxy_url`（可选）与可自定义的 `skill_prompt`（内置 HACHI 歌回默认模板）；
+- **Rust 原生直连请求**：由 Tauri Rust 命令读取本地音频文件（或管理员端按短期签名票据下载至临时缓存的云端音频）并发起外部 HTTPS 请求，规避 WebView CORS 限制并支持大音频分片/提示；
+- **输出数据结构（与网易云三轨完全对齐，不含时间轴）**：
+  - AI 仅返回有序行数组 `[{ "text": "...", "translation": "...", "romaji": "..." }]`（包含实际演唱歌词、`[笑场]` 标注与唱歌中途口播，按时间顺序排列），导入歌词编辑器时默认赋 `time_ms = 0`（或保留草稿态）交由人工打点；
+- **Tap-to-Sync 与区间重锚定算法**：
+  - 空格打点写入当前音频播放毫秒数并递增选中行；`Backspace` 回退至上一行并将音频倒带 `1500ms`；
+  - 区间重锚定选定行区间 `[start_idx, end_idx]`：
+    1. **平移模式**：给定 `new_start_ms`，计算 `delta = new_start_ms - lines[start_idx].time_ms`，将区间内每行平移 `max(0, time_ms + delta)`；
+    2. **双锚点线性重排模式**：给定 `new_start_ms` 与 `new_end_ms`（`new_end_ms > new_start_ms`），若区间原跨度 `old_span > 0` 则按原比例线性映射 `new_start_ms + (t - old_start) / old_span * (new_end_ms - new_start_ms)`，若原时间戳均为 0 则在区间内均匀分布。

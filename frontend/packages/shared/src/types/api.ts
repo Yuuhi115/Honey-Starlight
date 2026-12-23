@@ -169,7 +169,7 @@ export interface SystemStatsResponse {
   active_rater_count?: number;
 }
 
-export type LyricsSource = "lrclib" | "youtube_sub" | "netease" | "manual";
+export type LyricsSource = "lrclib" | "youtube_sub" | "netease" | "manual" | "ai_byok";
 export type LyricsProvider = "all" | "netease" | "lrclib";
 
 export interface LyricLine {

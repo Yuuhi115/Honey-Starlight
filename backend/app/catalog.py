@@ -78,7 +78,7 @@ def track_summary(track: Track, favorited: bool, ratings, comment_count: int):
         "audio_sha256": track.audio_sha256,
         **cover_urls(track),
         "lyrics_supported": track.lyrics_supported,
-        "has_lyrics": track.has_lyrics and track.lyrics_supported,
+        "has_lyrics": track.has_lyrics,
         "is_favorited": favorited,
         "community_avg_score": ratings[0],
         "community_rating_count": ratings[1],

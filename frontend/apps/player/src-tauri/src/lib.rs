@@ -1,7 +1,16 @@
+mod byok_ai;
+mod desktop_lyrics;
 mod local_library;
 mod local_slicer;
 mod storage;
 mod tools_manager;
+
+use byok_ai::{run_byok_lyrics_generation, ByokAiRequest, ByokAiResponse};
+use desktop_lyrics::{
+    ensure_desktop_lyrics_window, hide_desktop_lyrics_window, set_desktop_lyrics_locked,
+    spawn_windows_hotkey_listener, toggle_desktop_lyrics_locked, toggle_desktop_lyrics_visible,
+    DesktopLyricLine, DesktopLyricsDisplayPrefs, DesktopLyricsSnapshot, DesktopLyricsState,
+};
 
 use local_library::{
     delete_local_lyrics, delete_local_track, get_local_lyrics, import_bytes_into_library,
@@ -19,7 +28,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use storage::{
     ensure_and_allow_storage_dirs, open_directory, pick_directory_native, pick_files_native,
-    reset_storage_path, update_storage_paths, StoragePathsInfo,
+    reset_storage_path, save_file_native, update_storage_paths, StoragePathsInfo,
 };
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, TrayIconBuilder, TrayIconEvent};
@@ -147,6 +156,128 @@ async fn pick_image_file_dialog() -> Result<Option<String>, String> {
     })
     .await
     .map_err(|e| format!("图片选择线程异常: {e}"))?
+}
+
+#[tauri::command]
+async fn save_binary_file_dialog(
+    default_name: String,
+    filter: String,
+    bytes: Vec<u8>,
+) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(target) = save_file_native(&default_name, &filter)? else {
+            return Ok(None);
+        };
+        fs::write(&target, bytes).map_err(|e| format!("写入文件失败: {e}"))?;
+        Ok(Some(target))
+    })
+    .await
+    .map_err(|e| format!("保存文件线程异常: {e}"))?
+}
+
+#[tauri::command]
+async fn byok_generate_lyrics(
+    app: AppHandle,
+    request: ByokAiRequest,
+) -> Result<ByokAiResponse, String> {
+    tauri::async_runtime::spawn_blocking(move || run_byok_lyrics_generation(&app, request))
+        .await
+        .map_err(|e| format!("BYOK AI 生成线程异常: {e}"))?
+}
+
+#[tauri::command]
+fn desktop_lyrics_show(
+    app: AppHandle,
+    state: State<'_, DesktopLyricsState>,
+) -> Result<DesktopLyricsSnapshot, String> {
+    ensure_desktop_lyrics_window(&app, state.inner())
+}
+
+#[tauri::command]
+fn desktop_lyrics_hide(
+    app: AppHandle,
+    state: State<'_, DesktopLyricsState>,
+) -> DesktopLyricsSnapshot {
+    hide_desktop_lyrics_window(&app, state.inner())
+}
+
+#[tauri::command]
+fn desktop_lyrics_toggle(
+    app: AppHandle,
+    state: State<'_, DesktopLyricsState>,
+) -> Result<DesktopLyricsSnapshot, String> {
+    toggle_desktop_lyrics_visible(&app, state.inner())
+}
+
+#[tauri::command]
+fn desktop_lyrics_get_state(state: State<'_, DesktopLyricsState>) -> DesktopLyricsSnapshot {
+    state.get_snapshot()
+}
+
+#[tauri::command]
+fn desktop_lyrics_sync_playback(
+    state: State<'_, DesktopLyricsState>,
+    track_id: Option<String>,
+    track_title: String,
+    artist: String,
+    is_playing: bool,
+    current_time_ms: i64,
+    offset_ms: i64,
+    has_lyrics: bool,
+    lines: Option<Vec<DesktopLyricLine>>,
+) {
+    state.update_playback(
+        track_id,
+        track_title,
+        artist,
+        is_playing,
+        current_time_ms,
+        offset_ms,
+        has_lyrics,
+        lines,
+    );
+}
+
+#[tauri::command]
+fn desktop_lyrics_set_locked(
+    app: AppHandle,
+    state: State<'_, DesktopLyricsState>,
+    locked: bool,
+) -> DesktopLyricsSnapshot {
+    set_desktop_lyrics_locked(&app, state.inner(), locked)
+}
+
+#[tauri::command]
+fn desktop_lyrics_toggle_locked(
+    app: AppHandle,
+    state: State<'_, DesktopLyricsState>,
+) -> DesktopLyricsSnapshot {
+    toggle_desktop_lyrics_locked(&app, state.inner())
+}
+
+#[tauri::command]
+fn desktop_lyrics_update_prefs(
+    state: State<'_, DesktopLyricsState>,
+    prefs: DesktopLyricsDisplayPrefs,
+) -> DesktopLyricsSnapshot {
+    state.update_prefs(prefs)
+}
+
+#[tauri::command]
+fn desktop_lyrics_push_control(state: State<'_, DesktopLyricsState>, action: String) {
+    state.push_control(action);
+}
+
+#[tauri::command]
+fn desktop_lyrics_drain_controls(state: State<'_, DesktopLyricsState>) -> Vec<String> {
+    state.drain_controls()
+}
+
+#[tauri::command]
+fn desktop_lyrics_start_drag(app: AppHandle) {
+    if let Some(w) = app.get_webview_window("desktop-lyrics") {
+        let _ = w.start_dragging();
+    }
 }
 
 #[tauri::command]
@@ -395,6 +526,7 @@ pub fn run() {
         })
         .manage(ToolInstallState::default())
         .manage(LocalSliceProgressState::default())
+        .manage(DesktopLyricsState::default())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.show();
@@ -404,10 +536,25 @@ pub fn run() {
         }))
         .setup(|app| {
             let _ = ensure_and_allow_storage_dirs(app.handle());
+            spawn_windows_hotkey_listener(app.handle().clone());
             let show_i =
                 MenuItem::with_id(app, "show", "显示 Honey & Starlight", true, None::<&str>)?;
+            let lyrics_i = MenuItem::with_id(
+                app,
+                "toggle_lyrics",
+                "显示 / 隐藏桌面悬浮歌词",
+                true,
+                None::<&str>,
+            )?;
+            let lock_i = MenuItem::with_id(
+                app,
+                "toggle_lyrics_lock",
+                "锁定 / 解锁桌面歌词穿透 (Ctrl+Alt+L)",
+                true,
+                None::<&str>,
+            )?;
             let quit_i = MenuItem::with_id(app, "quit", "彻底退出", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&show_i, &quit_i])?;
+            let menu = Menu::with_items(app, &[&show_i, &lyrics_i, &lock_i, &quit_i])?;
 
             let mut builder = TrayIconBuilder::new()
                 .menu(&menu)
@@ -419,6 +566,14 @@ pub fn run() {
                             let _ = w.unminimize();
                             let _ = w.set_focus();
                         }
+                    }
+                    "toggle_lyrics" => {
+                        let st = app.state::<DesktopLyricsState>();
+                        let _ = toggle_desktop_lyrics_visible(app, st.inner());
+                    }
+                    "toggle_lyrics_lock" => {
+                        let st = app.state::<DesktopLyricsState>();
+                        let _ = toggle_desktop_lyrics_locked(app, st.inner());
                     }
                     "quit" => {
                         app.exit(0);
@@ -448,10 +603,18 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "desktop-lyrics" {
+                    api.prevent_close();
+                    let st = window.state::<DesktopLyricsState>();
+                    let _ = hide_desktop_lyrics_window(window.app_handle(), st.inner());
+                    return;
+                }
                 let state = window.state::<AppRuntimeState>();
                 if state.close_to_tray.load(Ordering::Relaxed) {
                     api.prevent_close();
                     let _ = window.hide();
+                } else {
+                    window.app_handle().exit(0);
                 }
             }
         })
@@ -467,6 +630,19 @@ pub fn run() {
             pick_directory_dialog,
             pick_audio_files_dialog,
             pick_image_file_dialog,
+            save_binary_file_dialog,
+            byok_generate_lyrics,
+            desktop_lyrics_show,
+            desktop_lyrics_hide,
+            desktop_lyrics_toggle,
+            desktop_lyrics_get_state,
+            desktop_lyrics_sync_playback,
+            desktop_lyrics_set_locked,
+            desktop_lyrics_toggle_locked,
+            desktop_lyrics_update_prefs,
+            desktop_lyrics_push_control,
+            desktop_lyrics_drain_controls,
+            desktop_lyrics_start_drag,
             local_list_tracks,
             local_import_paths,
             local_import_bytes,

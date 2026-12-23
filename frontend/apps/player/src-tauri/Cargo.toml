@@ -1,6 +1,6 @@
 [package]
 name = "honey-starlight-player"
-version = "0.4.2"
+version = "0.5.0"
 description = "Honey & Starlight - HACHI Private Music Player"
 authors = ["Honey & Starlight"]
 edition = "2021"

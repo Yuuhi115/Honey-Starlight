@@ -16,9 +16,9 @@ def lines_payload():
     }
 
 
-def empty_response(track_id, *, supported=True):
+def empty_response(track_id):
     return {
-        "track_id": track_id, "lyrics_supported": supported, "has_lyrics": False,
+        "track_id": track_id, "lyrics_supported": True, "has_lyrics": False,
         "offset_ms": 0, "has_translation": False, "has_romaji": False, "source": None, "lines": [],
     }
 
@@ -72,12 +72,13 @@ def test_lyrics_save_replace_delete_and_track_flag(client, app, admin, user):
     {"release_type": "live"}, {"release_type": "stream_cut", "category": "cover"},
     {"category": "collab"}, {"category": "live"},
 ])
-def test_ineligible_tracks_reject_lyrics(client, admin, user, properties):
+def test_manual_lyrics_across_track_types(client, admin, user, properties):
     track_id = add_track(client, admin, **properties)["id"]
     edit = f"{API}/admin/tracks/{track_id}/lyrics"
-    expect_error(client.put(edit, headers=headers(admin), json=lines_payload()), 400, "LYRICS_NOT_SUPPORTED")
+    saved = client.put(edit, headers=headers(admin), json=lines_payload())
+    assert saved.status_code == 200 and saved.json()["has_lyrics"] is True
     response = client.get(f"{API}/tracks/{track_id}/lyrics", headers=headers(user))
-    assert response.status_code == 200 and response.json() == empty_response(track_id, supported=False)
+    assert response.status_code == 200 and response.json() == saved.json()
     assert client.delete(edit, headers=headers(admin)).status_code == 204
 
 
@@ -111,16 +112,17 @@ def test_lyrics_validation(client, admin, patch):
                  400, "VALIDATION_ERROR")
 
 
-def test_track_eligibility_change_and_delete_cascade(client, app, admin, user):
+def test_lyrics_survive_track_type_change_and_cascade_on_delete(client, app, admin, user):
     track_id = add_track(client, admin)["id"]
     route = f"{API}/admin/tracks/{track_id}"
-    assert client.put(f"{route}/lyrics", headers=headers(admin), json=lines_payload()).status_code == 200
-    changed = client.patch(route, headers=headers(admin), json={"release_type": "live"})
-    assert changed.json()["has_lyrics"] is False
+    saved = client.put(f"{route}/lyrics", headers=headers(admin), json=lines_payload())
+    assert saved.status_code == 200
     public = f"{API}/tracks/{track_id}/lyrics"
-    assert client.get(public, headers=headers(user)).json() == empty_response(track_id, supported=False)
-    assert client.patch(route, headers=headers(admin), json={"release_type": "single"}).json()["has_lyrics"] is True
-    assert client.get(public, headers=headers(user)).json()["has_lyrics"] is True
+    for release_type in ("live", "single"):
+        changed = client.patch(route, headers=headers(admin), json={"release_type": release_type})
+        assert changed.json()["lyrics_supported"] is True
+        assert changed.json()["has_lyrics"] is True
+        assert client.get(public, headers=headers(user)).json() == saved.json()
     assert client.delete(route, headers=headers(admin)).status_code == 204
     with app.state.sessions() as db:
         assert db.get(TrackLyrics, UUID(track_id)) is None

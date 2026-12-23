@@ -1,6 +1,15 @@
 import React, { useEffect, useState } from "react";
 import type { CachePolicy, MotionLevel, ThemeMode, UserProfile } from "@honey-starlight/shared";
-import { CheckCircle2, ChevronDown, ChevronUp, FolderOpen, Globe, HardDrive, LogOut, RefreshCw, RotateCcw, Save } from "lucide-react";
+import { Captions, CheckCircle2, ChevronDown, ChevronUp, FolderOpen, Globe, HardDrive, Lock, LogOut, RefreshCw, RotateCcw, Save, Unlock } from "lucide-react";
+import {
+  desktopLyricsGetState,
+  desktopLyricsSetLocked,
+  desktopLyricsToggle,
+  desktopLyricsUpdatePrefs,
+  loadDesktopLyricsPrefs,
+  type DesktopLyricsDisplayMode,
+  type DesktopLyricsPrefs,
+} from "../lib/desktopLyricsBridge";
 import { openDirectoryInExplorer, pickDirectoryDialog } from "../lib/localDesktop";
 import { useAuth } from "../state/AuthContext";
 import { useLocalLibrary } from "../state/LocalLibraryContext";
@@ -24,6 +33,25 @@ export const SettingsPage: React.FC = () => {
   const [toolsDirInput, setToolsDirInput] = useState("");
   const [cacheDirInput, setCacheDirInput] = useState("");
   const [savingPaths, setSavingPaths] = useState(false);
+  const [lyricsVisible, setLyricsVisible] = useState(false);
+  const [lyricsLocked, setLyricsLocked] = useState(false);
+  const [lyricsPrefs, setLyricsPrefs] = useState<DesktopLyricsPrefs>(loadDesktopLyricsPrefs);
+
+  useEffect(() => {
+    if (!desktopReady) return;
+    void desktopLyricsGetState().then((snap) => {
+      if (!snap) return;
+      setLyricsVisible(snap.visible);
+      setLyricsLocked(snap.locked);
+      setLyricsPrefs(snap.prefs);
+    });
+  }, [desktopReady]);
+
+  const updateLyricsPrefs = (patch: Partial<DesktopLyricsPrefs>) => {
+    const next = { ...lyricsPrefs, ...patch };
+    setLyricsPrefs(next);
+    void desktopLyricsUpdatePrefs(next).catch(() => undefined);
+  };
 
   useEffect(() => {
     setUrlInput(serverUrl);
@@ -309,6 +337,99 @@ export const SettingsPage: React.FC = () => {
           />
         </label>
       </section>
+
+      {desktopReady && (
+        <section className="hs-glass space-y-4 rounded-2xl p-5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="flex items-center gap-1.5 text-sm font-semibold text-[var(--text-primary)]">
+                <Captions size={15} className="text-[var(--accent-honey)]" /> Windows 透明置顶桌面悬浮歌词
+              </h2>
+              <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+                支持锁定鼠标点击穿透，随时可通过全局快捷键 <code className="rounded bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[var(--accent-honey)]">Ctrl + Alt + L</code>、系统托盘菜单或下方按钮解锁
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  const snap = await desktopLyricsToggle();
+                  setLyricsVisible(snap.visible);
+                  setLyricsLocked(snap.locked);
+                }}
+                className={`rounded-xl px-3.5 py-1.5 font-semibold transition ${
+                  lyricsVisible
+                    ? "bg-[var(--accent-honey)] text-[#0b1020]"
+                    : "border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:border-[var(--accent-honey)]"
+                }`}
+              >
+                {lyricsVisible ? "隐藏桌面歌词" : "开启桌面歌词"}
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const snap = await desktopLyricsSetLocked(!lyricsLocked);
+                  setLyricsLocked(snap.locked);
+                  notify(
+                    snap.locked ? "已开启桌面歌词鼠标穿透锁定" : "已解除桌面歌词鼠标穿透锁定",
+                    "info"
+                  );
+                }}
+                className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-[var(--text-primary)] hover:border-[var(--accent-honey)]"
+              >
+                {lyricsLocked ? <Unlock size={12} className="text-[var(--accent-honey)]" /> : <Lock size={12} />}
+                {lyricsLocked ? "解除穿透锁定" : "锁定穿透"}
+              </button>
+            </div>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-3">
+            <label className="block">
+              <span className="mb-1 block text-[var(--text-secondary)]">默认显示轨道</span>
+              <select
+                value={lyricsPrefs.display_mode}
+                onChange={(e) =>
+                  updateLyricsPrefs({ display_mode: e.target.value as DesktopLyricsDisplayMode })
+                }
+                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-[var(--text-primary)] outline-none"
+              >
+                <option value="text_translation">双行：日语原文 + 中文译文（默认）</option>
+                <option value="text_only">单行：仅日语原文</option>
+                <option value="text_romaji">双行：日语原文 + 罗马音</option>
+                <option value="all_three">三轨：原文 + 译文 + 罗马音</option>
+              </select>
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-[var(--text-secondary)]">
+                主歌词字号：{lyricsPrefs.font_size}px
+              </span>
+              <input
+                type="range"
+                min={16}
+                max={40}
+                step={2}
+                value={lyricsPrefs.font_size}
+                onChange={(e) => updateLyricsPrefs({ font_size: Number(e.target.value) })}
+                className="mt-1.5 w-full accent-[var(--accent-honey)]"
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-[var(--text-secondary)]">
+                悬浮底板透明度：{Math.round(lyricsPrefs.bg_opacity * 100)}%
+              </span>
+              <input
+                type="range"
+                min={0}
+                max={0.85}
+                step={0.05}
+                value={lyricsPrefs.bg_opacity}
+                onChange={(e) => updateLyricsPrefs({ bg_opacity: Number(e.target.value) })}
+                className="mt-1.5 w-full accent-[var(--accent-honey)]"
+              />
+            </label>
+          </div>
+        </section>
+      )}
 
       {desktopReady && (
         <section className="hs-glass space-y-4 rounded-2xl p-5 text-xs">

@@ -253,3 +253,27 @@ pub fn pick_files_native(filter: &str, multiselect: bool) -> Result<Vec<String>,
         Err("当前平台暂不支持原生文件选择弹窗".into())
     }
 }
+
+pub fn save_file_native(default_name: &str, filter: &str) -> Result<Option<String>, String> {
+    #[cfg(target_os = "windows")]
+    {
+        let safe_name = default_name.replace('\'', "''");
+        let safe_filter = filter.replace('\'', "''");
+        let script = format!(
+            "Add-Type -AssemblyName System.Windows.Forms; \
+             $dlg = New-Object System.Windows.Forms.SaveFileDialog; \
+             $dlg.FileName = '{safe_name}'; \
+             $dlg.Filter = '{safe_filter}'; \
+             $dlg.OverwritePrompt = $true; \
+             if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{ Write-Output $dlg.FileName }}"
+        );
+        let out = run_powershell_utf8(&script)?;
+        let path = out.trim().to_string();
+        return Ok(if path.is_empty() { None } else { Some(path) });
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (default_name, filter);
+        Err("当前平台暂不支持原生文件保存弹窗".into())
+    }
+}

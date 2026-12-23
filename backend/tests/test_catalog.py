@@ -4,13 +4,13 @@ from app.models import Track
 from conftest import API, add_album, add_track, expect_error, headers
 
 
-@pytest.mark.parametrize(("category", "release_type", "supported"), [
-    ("original", "single", True), ("cover", "cover", True), ("original", "live", False),
-    ("cover", "stream_cut", False), ("live", "single", False), ("collab", "album", False),
+@pytest.mark.parametrize(("category", "release_type"), [
+    ("original", "single"), ("cover", "cover"), ("original", "live"),
+    ("cover", "stream_cut"), ("live", "single"), ("collab", "album"),
 ])
-def test_lyrics_fields(client, admin, category, release_type, supported):
+def test_lyrics_fields(client, admin, category, release_type):
     track = add_track(client, admin, category=category, release_type=release_type)
-    assert track["lyrics_supported"] is supported
+    assert track["lyrics_supported"] is True
     assert track["has_lyrics"] is False
     assert track["community_avg_score"] is None
     assert track["community_rating_count"] == 0

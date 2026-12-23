@@ -19,6 +19,7 @@ import { SearchResultsPage } from "./pages/SearchResultsPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { TierRankingsPage } from "./pages/TierRankingsPage";
 import { AuthProvider, useAuth } from "./state/AuthContext";
+import { useDesktopLyricsSync } from "./hooks/useDesktopLyricsSync";
 import { LocalLibraryProvider, useLocalLibrary } from "./state/LocalLibraryContext";
 import { PlayerProvider } from "./state/PlayerContext";
 import { RemoteThemeProvider } from "./state/RemoteThemeContext";
@@ -26,6 +27,7 @@ import { SettingsProvider } from "./state/SettingsContext";
 import { ToastProvider, useToast } from "./state/ToastContext";
 
 const AuthenticatedApp: React.FC = () => {
+  useDesktopLyricsSync();
   const { api, isOffline } = useAuth();
   const {
     hybridState,

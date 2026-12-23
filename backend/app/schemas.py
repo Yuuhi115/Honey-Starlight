@@ -142,7 +142,7 @@ class StatusUpdate(Body):
     status: UserStatus
 
 
-LyricSource = Literal["lrclib", "youtube_sub", "netease", "manual"]
+LyricSource = Literal["lrclib", "youtube_sub", "netease", "manual", "ai_byok"]
 AssetKind = Literal["backdrop_dark", "backdrop_light", "backdrop", "hero", "album_cover", "track_cover"]
 Color = Annotated[str, StringConstraints(pattern=r"^#[0-9A-Fa-f]{6}$", min_length=7, max_length=7)]
 AssetURL = Annotated[str, Field(max_length=2048)]

@@ -38,15 +38,12 @@ def lyrics_response(track: Track, lyrics: TrackLyrics | None):
 @router.get("/tracks/{track_id}/lyrics")
 def get_lyrics(track_id: UUID, db: DB, user: CurrentUser):
     track = find_track(db, track_id, published=user.role != "admin")
-    lyrics = db.get(TrackLyrics, track_id) if track.lyrics_supported else None
-    return lyrics_response(track, lyrics)
+    return lyrics_response(track, db.get(TrackLyrics, track_id))
 
 
 @router.put("/admin/tracks/{track_id}/lyrics")
 def put_lyrics(track_id: UUID, body: LyricsUpdate, db: DB, _admin: Admin):
     track = find_track(db, track_id, published=False, lock=True)
-    if not track.lyrics_supported:
-        raise APIError(400, "歌回/现场曲目在当前版本不适用歌词系统", "LYRICS_NOT_SUPPORTED")
     lines = sorted(body.lines, key=lambda line: line.time_ms)
     lyrics = db.get(TrackLyrics, track_id)
     if lyrics is None:

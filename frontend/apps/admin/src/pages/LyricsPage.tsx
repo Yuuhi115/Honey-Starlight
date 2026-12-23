@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ByokLyricsModal,
   formatLyricTime,
   parseLyricTime,
+  RangeReanchorModal,
   type LyricLine,
   type LyricsSource,
   type PaginatedResponse,
@@ -9,12 +11,15 @@ import {
   type TrackLyricsResponse,
   type TrackSummary,
 } from "@honey-starlight/shared";
-import { ArrowUpDown, Plus, Save, Search, Trash2 } from "lucide-react";
+import { ArrowUpDown, Plus, Save, Search, SlidersHorizontal, Sparkles, Trash2 } from "lucide-react";
 import { LyricsAudioBar } from "../components/LyricsAudioBar";
 import { LyricsPreviewPane } from "../components/LyricsPreviewPane";
 import { LyricsSearchModal } from "../components/LyricsSearchModal";
+import { invokeByokGenerateLyricsAdmin } from "../lib/adminDesktop";
 import { useAdminAuth } from "../state/AdminAuthContext";
 import { useToast } from "../state/ToastContext";
+
+type LyricsTrackFilter = "all" | "original_cover" | "live_stream" | "missing";
 
 export const LyricsPage: React.FC = () => {
   const { api } = useAdminAuth();
@@ -22,7 +27,7 @@ export const LyricsPage: React.FC = () => {
 
   const [tracks, setTracks] = useState<TrackSummary[]>([]);
   const [query, setQuery] = useState("");
-  const [onlySupported, setOnlySupported] = useState(true);
+  const [trackFilter, setTrackFilter] = useState<LyricsTrackFilter>("all");
   const [selected, setSelected] = useState<TrackSummary | null>(null);
 
   const [lines, setLines] = useState<LyricLine[]>([]);
@@ -33,6 +38,8 @@ export const LyricsPage: React.FC = () => {
   const [loadingLyrics, setLoadingLyrics] = useState(false);
   const [saving, setSaving] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
+  const [showByok, setShowByok] = useState(false);
+  const [showReanchor, setShowReanchor] = useState(false);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [streamUrl, setStreamUrl] = useState<string | null>(null);
@@ -60,14 +67,17 @@ export const LyricsPage: React.FC = () => {
   const filteredTracks = useMemo(() => {
     const q = query.trim().toLowerCase();
     return tracks.filter((t) => {
-      if (onlySupported && !t.lyrics_supported) return false;
+      const isLive = t.release_type === "stream_cut" || t.release_type === "live" || t.category === "live";
+      if (trackFilter === "original_cover" && isLive) return false;
+      if (trackFilter === "live_stream" && !isLive) return false;
+      if (trackFilter === "missing" && t.has_lyrics) return false;
       if (!q) return true;
       return (
         t.title.toLowerCase().includes(q) ||
         (t.original_artist ?? "").toLowerCase().includes(q)
       );
     });
-  }, [tracks, query, onlySupported]);
+  }, [tracks, query, trackFilter]);
 
   const selectTrack = async (track: TrackSummary) => {
     setSelected(track);
@@ -77,12 +87,6 @@ export const LyricsPage: React.FC = () => {
     setDurationSec(track.duration_sec || 0);
     setStreamUrl(null);
     setSelectedRow(0);
-
-    if (!track.lyrics_supported) {
-      setLines([]);
-      setOffsetMs(0);
-      return;
-    }
 
     setLoadingLyrics(true);
     try {
@@ -167,7 +171,7 @@ export const LyricsPage: React.FC = () => {
   };
 
   const handleSave = async () => {
-    if (!selected || !selected.lyrics_supported) return;
+    if (!selected) return;
     setSaving(true);
     try {
       const cleaned = lines
@@ -212,56 +216,72 @@ export const LyricsPage: React.FC = () => {
   return (
     <div className="flex h-[calc(100vh-3.5rem)] gap-4">
       <div className="hs-glass flex w-72 shrink-0 flex-col rounded-2xl p-3">
-        <h2 className="mb-2 text-sm font-bold text-[var(--text-primary)]">歌词工作室（Original / Cover）</h2>
+        <h2 className="mb-2 text-sm font-bold text-[var(--text-primary)]">歌词工作室（全类型 · 含歌回）</h2>
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="搜索曲名或原唱..."
           className="mb-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-honey)]"
         />
-        <label className="mb-2 flex items-center gap-2 text-[11px] text-[var(--text-secondary)]">
-          <input type="checkbox" checked={onlySupported} onChange={(e) => setOnlySupported(e.target.checked)} />
-          仅显示适用歌词曲目（原创 / 翻唱）
-        </label>
-        <div className="min-h-0 flex-1 space-y-1 overflow-y-auto pr-1">
-          {filteredTracks.map((t) => (
+        <div className="mb-2 grid grid-cols-4 gap-1 text-[10px]">
+          {(
+            [
+              { id: "all", label: "全部" },
+              { id: "original_cover", label: "原创/翻唱" },
+              { id: "live_stream", label: "歌回/现场" },
+              { id: "missing", label: "待配词" },
+            ] as { id: LyricsTrackFilter; label: string }[]
+          ).map((f) => (
             <button
-              key={t.id}
+              key={f.id}
               type="button"
-              onClick={() => void selectTrack(t)}
-              className={`w-full rounded-xl px-2.5 py-2 text-left transition ${
-                selected?.id === t.id
-                  ? "bg-[var(--accent-honey-soft)] text-[var(--accent-honey)]"
-                  : "hover:bg-[var(--bg-elevated)]"
-              } ${!t.lyrics_supported ? "opacity-55" : ""}`}
+              onClick={() => setTrackFilter(f.id)}
+              className={`rounded-lg py-1 font-medium transition ${
+                trackFilter === f.id
+                  ? "bg-[var(--accent-honey)] text-[#120d05]"
+                  : "bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              }`}
             >
-              <p className="truncate text-xs font-medium text-[var(--text-primary)]">{t.title}</p>
-              <div className="mt-0.5 flex items-center justify-between text-[10px] text-[var(--text-secondary)]">
-                <span className="truncate">{t.original_artist || t.category}</span>
-                {!t.lyrics_supported ? (
-                  <span className="rounded bg-slate-500/20 px-1.5 py-0.5">不适用</span>
-                ) : t.has_lyrics ? (
-                  <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-emerald-300">已有歌词</span>
-                ) : (
-                  <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-amber-300">待配歌词</span>
-                )}
-              </div>
+              {f.label}
             </button>
           ))}
+        </div>
+        <div className="min-h-0 flex-1 space-y-1 overflow-y-auto pr-1">
+          {filteredTracks.map((t) => {
+            const isLive =
+              t.release_type === "stream_cut" || t.release_type === "live" || t.category === "live";
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => void selectTrack(t)}
+                className={`w-full rounded-xl px-2.5 py-2 text-left transition ${
+                  selected?.id === t.id
+                    ? "bg-[var(--accent-honey-soft)] text-[var(--accent-honey)]"
+                    : "hover:bg-[var(--bg-elevated)]"
+                }`}
+              >
+                <p className="truncate text-xs font-medium text-[var(--text-primary)]">{t.title}</p>
+                <div className="mt-0.5 flex items-center justify-between text-[10px] text-[var(--text-secondary)]">
+                  <span className="truncate">
+                    {isLive ? "歌回/现场" : t.original_artist || t.category}
+                  </span>
+                  {t.has_lyrics ? (
+                    <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-emerald-300">已有歌词</span>
+                  ) : (
+                    <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-amber-300">待配歌词</span>
+                  )}
+                </div>
+              </button>
+            );
+          })}
         </div>
       </div>
 
       <div className="flex min-w-0 flex-1 flex-col gap-3">
         {!selected ? (
           <div className="hs-glass flex flex-1 items-center justify-center rounded-2xl text-sm text-[var(--text-secondary)]">
-            请在左侧选择一首原创（Original）或翻唱（Cover）曲目开始配置歌词
-          </div>
-        ) : !selected.lyrics_supported ? (
-          <div className="hs-glass flex flex-1 flex-col items-center justify-center gap-2 rounded-2xl p-6 text-center">
-            <p className="text-base font-bold text-[var(--text-primary)]">{selected.title}</p>
-            <p className="text-xs text-[var(--text-secondary)]">
-              该曲目属于歌回切片或现场版（{selected.release_type} / {selected.category}），根据 v1.1 规范不适用歌词系统。
-            </p>
+            请在左侧选择任意曲目（含原创、翻唱与歌回切片）开始配置歌词
           </div>
         ) : (
           <>
@@ -275,6 +295,22 @@ export const LyricsPage: React.FC = () => {
               <div className="flex flex-wrap items-center gap-2">
                 <button type="button" onClick={() => setShowSearch(true)} className="flex items-center gap-1 rounded-xl bg-[var(--accent-honey)] px-3 py-1.5 font-semibold text-[#120d05]">
                   <Search size={13} /> 检索 / 导入歌词
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowByok(true)}
+                  className="flex items-center gap-1 rounded-xl bg-[var(--accent-honey-soft)] px-3 py-1.5 font-medium text-[var(--accent-honey)] hover:brightness-110"
+                  title="用本机 BYOK AI 识别歌回歌词、笑场与口播，输出网易云三轨规范纯文本"
+                >
+                  <Sparkles size={13} /> AI 歌回三轨
+                </button>
+                <button
+                  type="button"
+                  disabled={lines.length === 0}
+                  onClick={() => setShowReanchor(true)}
+                  className="flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] px-2.5 py-1.5 text-[var(--text-secondary)] hover:border-[var(--accent-honey)] hover:text-[var(--text-primary)] disabled:opacity-40"
+                >
+                  <SlidersHorizontal size={12} /> 区间重锚定
                 </button>
                 <div className="flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1">
                   <span className="text-[11px] text-[var(--text-secondary)]">平移ms</span>
@@ -307,6 +343,10 @@ export const LyricsPage: React.FC = () => {
               onSeekSec={seekSec}
               onToggleTapMode={() => setTapMode((v) => !v)}
               onStampCurrentRow={stampCurrentRow}
+              onStepBackAndRewind={() => {
+                setSelectedRow((idx) => Math.max(0, idx - 1));
+                seekSec(currentTimeSec - 1.5);
+              }}
             />
 
             <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 xl:grid-cols-3">
@@ -405,6 +445,50 @@ export const LyricsPage: React.FC = () => {
           }}
         />
       )}
+
+      {selected && (
+        <ByokLyricsModal
+          open={showByok}
+          storageKey="hs_admin_byok_ai_config_v1"
+          trackTitle={selected.title}
+          originalArtist={selected.original_artist}
+          onGenerate={({ config, referenceLyrics }) => {
+            if (!streamUrl) {
+              return Promise.reject(new Error("当前曲目尚无可用音频流，请先上传音频后再生成"));
+            }
+            return invokeByokGenerateLyricsAdmin({
+              config,
+              trackTitle: selected.title,
+              originalArtist: selected.original_artist,
+              referenceLyrics,
+              audioUrl: streamUrl,
+            });
+          }}
+          onImport={(imported, mode) => {
+            setLines((prev) => (mode === "append" ? [...prev, ...imported] : imported));
+            setSource("ai_byok");
+            if (mode === "replace") setSelectedRow(0);
+            setTapMode(true);
+            notify(
+              `已导入 ${imported.length} 行 AI 三轨歌回脚本并开启打点：按 Space 打点，Backspace 回退并倒带 1.5s`,
+              "success"
+            );
+          }}
+          onClose={() => setShowByok(false)}
+        />
+      )}
+
+      <RangeReanchorModal
+        open={showReanchor}
+        lines={lines}
+        defaultStartIdx={selectedRow}
+        currentTimeMs={Math.round(currentTimeSec * 1000)}
+        onApply={(next, summary) => {
+          setLines(next);
+          notify(summary, "success");
+        }}
+        onClose={() => setShowReanchor(false)}
+      />
     </div>
   );
 };
