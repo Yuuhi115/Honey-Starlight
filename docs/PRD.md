@@ -1,12 +1,13 @@
 # Honey & Starlight — 产品需求文档（PRD）
 
 - **项目代号**：Honey & Starlight（HACHI 专属私有学习向音乐播放器）
-- **文档版本**：v1.6（对应产品 `v0.5.0` / M5 规划锁版）
-- **产品形态**：双独立桌面客户端（用户端 `Honey & Starlight` + 管理员端 `Honey & Starlight Studio`）+ 容器化私有后端
+- **文档版本**：v1.7（PC 端 `v0.5.1` 冻结验收 + Android 用户端 `A1–A3 / v0.1.0+` 规划锁版）
+- **产品形态**：双独立 Windows 桌面客户端（用户端 `Honey & Starlight` + 管理员端 `Honey & Starlight Studio`）+ **独立 Android 用户端（`Honey & Starlight Android`，`frontend/apps/mobile/`）** + 容器化私有后端
 - **技术栈**：
-  - 客户端：Tauri v2 + React 18 + TypeScript + Tailwind CSS（npm Monorepo）
+  - Windows 桌面端：Tauri v2 + React 18 + TypeScript + Tailwind CSS（npm Monorepo）
+  - Android 用户端：Tauri v2 Android + React 18 + TypeScript + Tailwind CSS + Rust（`aarch64-linux-android`）+ Kotlin 原生插件（Media3 ExoPlayer、`youtubedl-android`、原生悬浮窗）；详见 [ANDROID_ARCHITECTURE.md](file:///e:/hachi%20player/docs/ANDROID_ARCHITECTURE.md)
   - 后端：Python 3.12（FastAPI）+ PostgreSQL 16 + Redis 7 + Nginx + Docker Compose
-  - 本地媒体工具（M1~M3 管理员端本机调用，M4 扩展至用户端并配备**零 Python 依赖一键自动安装器**）：独立二进制 `yt-dlp.exe` + `ffmpeg.exe` / `ffprobe.exe` + 按需 `deno.exe`（或本机 `node` 作为 YouTube JS 运行时）
+  - 本地媒体工具：Windows 端调用独立二进制 `yt-dlp.exe` + `ffmpeg.exe` / `ffprobe.exe` + 按需 `deno.exe`（零 Python 一键安装器）；Android 端通过 Kotlin 插件内置 `youtubedl-android`（`yt-dlp` + `ffmpeg` 以合规 `.so` 打包，零 Python 开箱即用并支持 App 内热更新）
 - **目标服务器约束**：阿里云内地服务器（2核 / 2GB 内存 / 40GB 硬盘 / 无 GPU / 公网 IP + 端口 HTTP 直连）
 - **性质声明**：本项目仅供个人技术学习与私有研究使用，全站强制登录鉴权且管理员端仅以本地桌面 `.exe` 形态运行，不公开部署 Web 站点或匿名分发音频。
 
@@ -165,6 +166,22 @@
    - **双通道 BYOK 适配**：① 原生多模态音频直出通道（如 Gemini 2.5 Flash、Qwen-Omni 等一步听音出三轨）；② `ASR 语音转写（如智谱 GLM-ASR-2512 / Whisper 兼容接口）+ 文本模型（如 GLM-5.3-Flash / DeepSeek / OpenAI 兼容）` 两步串联通道；
    - **歌词工作室打点与区间重锚定升级（管理员端 + 用户端本地工作室共用）**：强化「边听边敲空格打点（Tap-to-Sync）」流（空格打点下移、`Backspace` 回退上一行并自动倒带 `1.5s` 重打、`0.5x~1.5x` 变速），新增 **「区间重锚定」**（选定任意连续起止行，支持按首行新锚点整体平移，或指定起止双锚点按比例线性重排该区间时间戳，精准修正歌回笑场停顿导致的后续偏移）。
 
+### Android 用户端里程碑规划（A1–A3，独立版本号 `v0.1.0` 起算）
+在 PC 双端 `v0.5.1` 实测通过并**暂停冻结 `frontend/apps/player/` 与 `frontend/apps/admin/`** 的前提下，独立新建 `frontend/apps/mobile/` 构建 Android 用户端，尽可能完整保留 PC 用户端的全部功能（重点覆盖**歌曲爬取/歌回切片**与**歌词工作室/BYOK AI**），并遵守以下统一产品口径：
+- **架构与同步口径**：与 PC 端共用同一套阿里云后端 Docker 服务（`Alembic head = 0006`，A1–A3 预计零后端改动、无需重建容器）；**云端数据 100% 实时同步**（账号、曲库/专辑/原唱/搜索、云端歌词、收藏与纯云端歌单、个人梯度分级与全站均分榜、评论、远程主题与服务器配置），**本地私有数据各设备独立存放**（纯本地音频/切片/歌词、混合歌单本机叠层、缓存、BYOK AI API Key、代理与 Cookies）。
+- **包体与默认体验口径**：仅构建主流 64 位 **`arm64-v8a`** APK；首次启动默认采用**亮色主题（HACHI 蜂蜜米白色渐变风格）**；默认后端服务地址与 PC 端一致（打包期经 gitignored `.env.local` 注入 + 启动静默拉取 `/api/v1/config/bootstrap`），**登录页与设置页彻底隐藏地址输入框，不让普通用户自行设置**（仅留开发者排障隐蔽入口）；常规页面参考 Spotify 主流单手布局，复杂功能（爬取、歌词工作室、BYOK/代理配置）一律采用**引导式/渐进式向导**防触屏误触；针对实测机型**小米澎湃 OS 1 / MIUI 14** 专项适配播控中心、后台省电保活引导与悬浮窗双权限。
+- **阶段 A1（`v0.1.0`，地基与核心云端播放器）**：
+  - 搭建 `frontend/apps/mobile/` 工程与移动端 Spotify 风格外壳（底部 4 Tab + 悬浮迷你条 + 全屏沉浸页 + 单曲 `⋯` 底部操作抽屉）；
+  - 集成 Kotlin **Media3（ExoPlayer + MediaSessionService）** 原生音频播放引擎（支持息屏后台播放、小米播控中心/锁屏媒体卡片、蓝牙耳机线控、拔耳机自动暂停、音频焦点、倍速与 3 档云端缓存）；
+  - 完整打通邀请码注册/登录、远程主题同步（默认亮色蜂蜜米白）、首页/搜索/曲库/专辑/原唱索引（规则 A）、收藏与云端歌单、全屏三轨滚动歌词、曲目与专辑纯文字评论、个人 3~10 级梯度排名（触屏防误触交互）+ 全站均分榜 + **2000px 自适应高清梯度长图导出（保存手机相册与系统分享）**，以及小米后台播放防杀引导。
+- **阶段 A2（`v0.2.0`，歌曲爬取/歌回切片 + 本地曲库 + 歌词工作室与 BYOK AI）**：
+  - 集成 Kotlin **`youtubedl-android`（`yt-dlp` + `ffmpeg`）前台下载服务**（锁屏不断线、通知栏进度与取消、App 内一键热更新 `yt-dlp`、代理与 `cookies.txt` 导入），以 3 步引导式向导完整交付手机端**单曲采集**与**歌回长视频批量切片**（保留原音质 / 192k M4A、起止时间逐行编辑、自动建歌单、4 段进度条）；
+  - 打通手机**纯本地曲库**（SAF 系统文件导入、元数据与封面编辑）与**云端+本地混合歌单**；
+  - 打通手机端**歌词工作室全闭环**：网易云优先三轨搜索（后端只读代理）+ LRCLIB（后端/本机直连）+ `.lrc` 导入 + **BYOK AI 歌回三轨流式生成**（预设卡片引导 + 内置 `ffmpeg` 16kHz 25 秒分段 + 三段真实进度条 + 4 级容错 JSON 解析器 + 原始输出手改重解析，兼容智谱/Gemini/Qwen-Omni）+ **全屏极简触屏 Tap-to-Sync 打点台**（超大拇指打点键 + 回退 1.5s + 0.75x 慢放）+ 区间重锚定。
+- **阶段 A3（`v0.3.0`，安卓全局悬浮歌词与真机发布打磨）**：
+  - 集成原生 `SYSTEM_ALERT_WINDOW` **全局悬浮歌词**（默认日/中双行、拖动定位、字号/透明度/轨道调节、`FLAG_NOT_TOUCHABLE` 点击穿透 + 通知栏与 App 内双路一键解锁防锁死）；
+  - 完成小米澎湃 OS 1 / MIUI 14 悬浮窗 +「后台弹出界面」双权限引导、全面屏安全区与弱网离线打磨，产出正式签名 Release APK。
+
 ### 后续版本规划与明确不做项
 - **已纳入后续探索池**：本地曲库跨盘/跨机相对路径迁移工具、歌词 `.lrc` 批量导出等（待 M5 实机验收后按需规划）。
 - **明确持续不做**：社区公告栏、分享墙、评论区图片上传、公网 Web 版管理员端、重型本机 `stable-ts` / `whisperx` 强制对齐。
@@ -177,8 +194,9 @@
 2. **数据安全与防滥用**：密码使用 `Argon2id` 或 `bcrypt` 加盐哈希；登录/注册/评论接口接入 Redis 滑动窗口限流；管理员接口强制校验 `role == "admin"`。
 3. **构建、交付档案与产物归档规范**：
    - **桌面端正式产物**：每次构建完用户端/管理员端绿色 `.exe` 与安装包后，**必须按版本号归档至 `release\v<主>.<次>.<补丁>\`**（如 `release\v0.4.1\`），若对应版本号目录不存在则自动新建；`release\` 根目录不散放无版本号重复文件。
-   - **云端部署包**：每次后端/部署增量包统一归档至 `deploy_tar_gz\hachi-<阶段>-deploy.tar.gz`。
-   - **全版本交付报告（`docs/tasks/`）**：无论该版本后端走 CLI 脚本、走 MCP `codex_reply` 还是纯前端/Rust 零后端改动，每次版本交付完成后**必须**在 `docs/tasks/<阶段>-delivery-report.md`（如 `m4.1-delivery-report.md`）落盘一份统一口径的全量交付报告（含提交号、前后端改动清单、测试结果、关联 Bug 编号、交付产物及实机验收状态）。
+   - **Android 正式产物**：按独立版本号归档至 **`release\android\v<主>.<次>.<补丁>\Honey-Starlight_android_v<主>.<次>.<补丁>-arm64.apk`**（如 A1 为 `release\android\v0.1.0\Honey-Starlight_android_v0.1.0-arm64.apk`），与 PC 端严格分目录管理。
+   - **云端部署包**：仅当某阶段改动后端/部署配置时产出，统一归档至 `deploy_tar_gz\hachi-<阶段>-deploy.tar.gz`（如 `hachi-m5-deploy.tar.gz`、`hachi-a1-deploy.tar.gz`）；零后端改动阶段不打后端包、不重启阿里云容器。
+   - **全版本交付报告（`docs/tasks/`）**：无论该版本后端走 CLI、走 MCP `codex_reply` 还是纯前端/Rust/Kotlin 零后端改动，每次版本交付完成后**必须**在 `docs/tasks/<阶段>-delivery-report.md`（如 `m5.1-delivery-report.md`、`a1-delivery-report.md`）落盘一份统一口径的全量交付报告（含提交号、前后端改动清单、测试结果、关联 Bug 编号、交付产物及实机验收状态）。
 4. **端到端验收标准**：
    - M1：管理员可用本地 `yt-dlp` 采集单曲与歌回切片并上传发布 → 用户用邀请码注册登录后可搜索、流式播放、拖拽进度、按三种缓存策略验证本地缓存、最小化到托盘。
    - M2：管理员可为 Original / Cover 曲目抓取/编辑日中+罗马音双语时间轴歌词并保存，同时更换客户端背景图 → 用户端播放该曲实时显示同步双语/罗马音歌词且应用最新背景（歌回/现场曲目不触发歌词匹配）。
@@ -187,4 +205,7 @@
    - M3.2：梯度排行已分级卡片 `⌄` 菜单经顶层 Portal 展开不被下方梯度行遮挡；双端超过 30 分钟无感静默续期不掉线，采集上传支持本地分阶段断点续传；歌回切片可自动创建 `live` 歌回专辑，用户端隐藏 0 首已上架曲目的草稿空专辑；单曲发布日期独立，歌回专辑修改 `release_date` 自动联动旗下歌回切片。
    - M4 / M4.1：无 Python / 无 Node.js 的全新 Windows 用户可通过「一键检测并自动下载配置」装齐 `yt-dlp.exe` / `ffmpeg.exe` / `deno.exe`；用户可在设置页展示并自定义三大本机存储目录；支持本机文件/文件夹导入、单曲链接获取（M4.1）与歌回批量切片直接入本地库，在用户端使用同款歌词工作室（云端只读搜索代理 / 本机 LRCLIB / `.lrc`）配词，并将本地曲目与云端曲目放入同一歌单无冲突混播。
    - M4.2：全新电脑打开 `v0.4.2` 用户端登录页默认隐藏服务器地址输入框且直接连通预置云端地址；设置页服务器配置默认折叠为连接状态栏；管理员端在「客户端外观配置」修改 `client_server_url` 时先强制连通性校验再入库；用户端启动自动拉取 `/api/v1/config/bootstrap` 并在新地址健康时静默热迁移，极端断连时可通过连点 Logo 5 次或错误折叠栏自救。
-   - M5：全新用户打开用户端 `v0.5.0` 的一键采集工具面板默认已填 `https://gh-proxy.com/`（支持自定义、恢复默认与清空直连，管理员端保持留空）；梯度表可一键生成宽 `2000px`、高 `≥1200px` 自适应高清 PNG 并保存或复制剪贴板；Windows 桌面悬浮歌词支持透明置顶、默认双行（原文+译文）、一键点击穿透并通过 `Ctrl+Alt+L` / 托盘 / 主窗无死锁解锁；管理员端与用户端本地歌词工作室均开放歌回曲目编辑，可通过本机 BYOK AI（单步音频或 ASR+LLM）生成含 `[笑场]`/口播的三轨按序文本（对齐网易云结构）并结合敲空格打点与区间重锚定保存，云端歌回配词后用户端全屏页与桌面悬浮歌词均实时同步显示。
+   - M5 / M5.1：PC 端已完成实机验收并暂停冻结于 `v0.5.1`（含 `BUG-012` 桌面悬浮歌词与 `BUG-013/014/015` 智谱 GLM-ASR+GLM 流式三段进度与 4 级容错 JSON 解析）。
+   - A1（Android `v0.1.0`）：可在小米澎湃 OS 1 / MIUI 14 真机安装 `arm64-v8a` APK，默认亮色蜂蜜米白主题与隐式预置后端地址开箱登录；完整使用 Spotify 风格底部 4 Tab 浏览曲库/专辑/原唱/搜索/歌单/评论/梯度排名与 2000px 长图保存相册；锁屏与切后台持续稳定播放并接入小米播控中心与蓝牙线控，3 档云端缓存可用；PC 端 `apps/player` 与 `apps/admin` 零代码变动且全仓 `typecheck` 通过。
+   - A2（Android `v0.2.0`）：手机端通过引导式向导完成 YouTube 单曲爬取与歌回批量切片（锁屏前台通知不断线、免 Python 开箱即用、支持 App 内更新 `yt-dlp`），导入手机本地音频与混排混合歌单，并在手机歌词工作室完成网易云/LRCLIB/LRC/BYOK AI 三轨流式生成（三段进度条 + 4 级容错解析）+ 触屏版 Tap-to-Sync 打点与区间重锚定。
+   - A3（Android `v0.3.0`）：小米真机上开启全局透明置顶悬浮歌词（默认日+中双行）并支持一键点击穿透，且可通过通知栏与 App 内双路无死锁解锁。

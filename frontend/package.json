@@ -8,9 +8,11 @@
   "scripts": {
     "dev:player": "npm run dev --workspace=@honey-starlight/player",
     "dev:admin": "npm run dev --workspace=@honey-starlight/admin",
+    "dev:mobile": "npm run dev --workspace=@honey-starlight/mobile",
     "build:player": "npm run build --workspace=@honey-starlight/player",
     "build:admin": "npm run build --workspace=@honey-starlight/admin",
+    "build:mobile": "npm run build --workspace=@honey-starlight/mobile",
     "build": "npm run build:player && npm run build:admin",
-    "typecheck": "npm run typecheck --workspace=@honey-starlight/shared && npm run typecheck --workspace=@honey-starlight/player && npm run typecheck --workspace=@honey-starlight/admin"
+    "typecheck": "npm run typecheck --workspace=@honey-starlight/shared && npm run typecheck --workspace=@honey-starlight/player && npm run typecheck --workspace=@honey-starlight/admin && npm run typecheck --workspace=@honey-starlight/mobile"
   }
 }

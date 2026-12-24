@@ -1,0 +1,19 @@
+[package]
+name = "honey-starlight-mobile"
+version = "0.1.0"
+description = "Honey & Starlight - HACHI Private Music Player (Android)"
+authors = ["Honey & Starlight"]
+edition = "2021"
+
+[lib]
+name = "honey_starlight_mobile_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["protocol-asset"] }
+tauri-plugin-mobile-bridge = { path = "../tauri-plugin-mobile-bridge" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

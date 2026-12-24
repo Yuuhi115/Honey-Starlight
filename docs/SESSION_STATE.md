@@ -1,25 +1,21 @@
 # 项目断点状态（SESSION_STATE）
 
-- **最后更新**：2026-12-24 00:00
-- **当前阶段**：`M5.1（v0.5.1）BUG-013/014/015 修复与三段进度条/容错解析打包完成（待 GLM-ASR+GLM 终验）`（双端 BYOK AI 两步通道 `ffmpeg` 转码分段 + 智谱 `GLM-ASR-2512` 25s 分段 + LLM SSE 流式与默认禁用深度思考 + 三段实时进度条 + 4 级容错 JSON 解析器；零后端改动）
-- **当前状态**：`阿里云 M5 后端（Alembic head = 0006）已上线健康运行；M5 桌面悬浮歌词 BUG-012 已真机验证通过；v0.5.1 双端已覆盖重打至 release\v0.5.1\，待复测智谱两步歌回三轨生成与三段实时进度条`
+- **最后更新**：2026-12-25 01:12
+- **当前阶段**：`Android 用户端 A1（v0.1.0）开发、编译签名与归档已完成，待用户真机验收后推进 A2（v0.2.0）`（PC 双端 `v0.5.1` 已实测通过并**暂停冻结**）
+- **当前状态**：`阿里云 M5 后端（Alembic head = 0006）在线稳定运行，A1 零后端改动；Android A1 正式签名包 release\android\v0.1.0\Honey-Starlight_android_v0.1.0-arm64.apk（18.04 MB，v2/v3 验签通过）已归档就绪，交付报告 docs/tasks/a1-delivery-report.md 已落盘`
 
 ## 1. 关键入口索引（防幻觉精准定位，勿盲扫全仓）
-- 设计文档：[PRD.md](file:///e:/hachi%20player/docs/PRD.md)、[UI_SPEC.md](file:///e:/hachi%20player/docs/UI_SPEC.md)、[API_CONTRACT.md](file:///e:/hachi%20player/docs/API_CONTRACT.md)（已升级至 `v1.6`，完整锁定 M1~M5 全部契约）
+- 设计文档：[PRD.md](file:///e:/hachi%20player/docs/PRD.md)、[UI_SPEC.md](file:///e:/hachi%20player/docs/UI_SPEC.md)（已升级至 `v1.7`，锁定 Android A1–A3 规划与移动端交互规范）、[ANDROID_ARCHITECTURE.md](file:///e:/hachi%20player/docs/ANDROID_ARCHITECTURE.md)（新建 `v1.0`，锁定 Tauri 2 Android + Kotlin 三插件架构与小米澎湃 OS 1 / MIUI 14 适配）、[API_CONTRACT.md](file:///e:/hachi%20player/docs/API_CONTRACT.md)（`v1.6`，后端零改动直接复用）
 - 问题排查档案：[TROUBLESHOOTING.md](file:///e:/hachi%20player/docs/TROUBLESHOOTING.md)（持续归档 `BUG-001`~`BUG-015` 及后续全部报错、根因与防复发规范）
-- 全版本交付档案：`docs/tasks/`（**强制归档规范**：无论后端走 CLI、走 MCP 或纯前端/Rust 改动，每个版本交付完均必须产出统一口径的 `docs/tasks/<阶段>-delivery-report.md`；已完整归档 `m1` ~ `m5.1` 共 12 份全量交付报告，同时保留原始 Codex 后端任务/报告）
+- 全版本交付档案：`docs/tasks/`（**强制归档规范**：无论后端走 CLI、走 MCP 或纯前端/Rust/Kotlin 改动，每个版本交付完均必须产出统一口径的 `docs/tasks/<阶段>-delivery-report.md`；已完整归档 `m1` ~ `m5.1` 共 12 份全量交付报告，后续新增 `a1` ~ `a3` 交付报告）
 - 前端 Monorepo（Gemini 负责）：
-  - 共享层：`frontend/packages/shared/`（含 `types/local.ts`、`types/byok.ts`、`ByokLyricsModal.tsx`、`RangeReanchorModal.tsx`、`utils/lyrics.ts` 区间重锚定与三轨 JSON 解析）
-  - 用户端桌面 App（`v0.5.1`）：`frontend/apps/player/`
-    - Rust 层：`src-tauri/src/storage.rs`、`tools_manager.rs`、`local_library.rs`、`local_slicer.rs`、`desktop_lyrics.rs`（透明穿透副窗 + `Ctrl+Alt+L` 全局热键 + `BUG-012` 异步建窗修复）、`byok_ai.rs`（`BUG-013` 自动 `ffmpeg` 转 16kHz 单声道 MP3 + 智谱 25 秒分段切片）
-    - UI 层：`LocalLibraryContext.tsx`、`LocalStudioPage.tsx`（含默认 `https://gh-proxy.com/` 镜像与本地歌词工作室 BYOK AI）、`TierExportModal.tsx`、`DesktopLyricsOverlay.tsx`、`AuthContext.tsx` / `AuthScreen.tsx` / `SettingsPage.tsx`（M4.2 集中治理）
-  - 管理员端桌面 App（`v0.5.1`）：`frontend/apps/admin/`
-    - Rust 层：`tools_manager.rs`、`crawler.rs`、`byok_ai.rs`（`BUG-013` 自动 `ffmpeg` 转码与智谱 25 秒分段切片）；UI 层：`LyricsPage.tsx` 全类型含歌回放开 + BYOK AI + 区间重锚定，`ThemeConfigPage.tsx` 下发客户端地址。
-- 本机正式打包产物（`release/`，已 `.gitignore`；**强制归档规范**：所有桌面端正式 `.exe` 与安装包均按版本号放入 `release\vX.Y.Z\` 子目录，无对应版本文件夹则自动新建，根目录不再散放无版本号重复文件）：
-  - `release\v0.5.1\Honey & Starlight_v0.5.1.exe`（10.38 MB，含 `BUG-012` 悬浮歌词修复 + `BUG-013` 智谱 GLM-ASR 自动转码分段修复）
-  - `release\v0.5.1\Honey & Starlight_v0.5.1_Setup.exe`（2.32 MB 中文 NSIS 安装包）
-  - `release\v0.5.1\Honey & Starlight Studio_v0.5.1.exe`（9.35 MB，同步含 `BUG-013` 智谱 GLM-ASR 自动转码分段修复）
-  - 历史归档：`release\v0.1.0\` ~ `v0.5.0\`
+  - 共享层：`frontend/packages/shared/`（严格遵循**只增不改 Additive-Only**，含 `ApiClient`、`types/local.ts`、`types/byok.ts`、`ByokLyricsModal.tsx`、`RangeReanchorModal.tsx`、`utils/lyrics.ts` 4 级容错三轨 JSON 解析与区间重锚定）
+  - PC 用户端桌面 App（`v0.5.1`，**已验收并暂停冻结，不动代码**）：`frontend/apps/player/`
+  - PC 管理员端桌面 App（`v0.5.1`，**已验收并暂停冻结，不动代码**）：`frontend/apps/admin/`
+  - Android 用户端 App（`v0.1.0` A1 已打包待真机验收，独立子包）：`frontend/apps/mobile/`（Tauri v2 Android + React 18 + Tailwind + Kotlin Media3 插件 `tauri-plugin-mobile-bridge`，仅构建 `arm64-v8a`，默认亮色蜂蜜米白主题与隐式后端地址）
+- 本机正式打包产物（`release/`，已 `.gitignore`；**强制归档规范**）：
+  - Windows 桌面端：`release\vX.Y.Z\`（最新为 `release\v0.5.1\`：`Honey & Starlight_v0.5.1.exe`、`Honey & Starlight_v0.5.1_Setup.exe`、`Honey & Starlight Studio_v0.5.1.exe`；历史 `v0.1.0` ~ `v0.5.0`）
+  - Android 移动端（独立版本号从 `v0.1.0` 起算）：`release\android\vX.Y.Z\Honey-Starlight_android_vX.Y.Z-arm64.apk`（A1 对应 `release\android\v0.1.0\`）
 - 云端部署增量包目录（`deploy_tar_gz/`，已 `.gitignore`）：
   - `deploy_tar_gz\hachi-m1-deploy.tar.gz` ~ `hachi-m4.2-deploy.tar.gz`、`hachi-m5-deploy.tar.gz`（67.8 KB，含 `0006` 自动迁移与全类型歌回歌词放开）
 - 后端与部署（Codex 负责）：
@@ -50,12 +46,15 @@
   - 双端前端与打包（Gemini）：管理端登录页保留自定义地址、外观页新增「校验并下发」防锁死卡片；用户端 `.env.local` 注入默认引导地址（严格 `.gitignore` 不入源码）、登录页默认隐藏地址框（连点 Logo 5 次或断连报错可展开逃生舱）、设置页收口为折叠状态栏、启动自动静默热迁移；产出 `release\v0.4.2\` 三份产物与 `deploy_tar_gz\hachi-m4.2-deploy.tar.gz`。
 
 ## 3. 中断点 / 未完成项（In Progress / Blocker）
-- [x] **M5（`v0.5.0`）后端部署阿里云与桌面悬浮歌词 `BUG-012` 实测通过**：
-  - 阿里云已成功部署 `hachi-m5-deploy.tar.gz` 并完成 `0006 (head)` 迁移；
-  - 用户已实测确认 `BUG-012`（桌面悬浮歌词主线程死锁）恢复正常。
-- [x] **M5.1（`v0.5.1`）`BUG-013` 双端修复与正式打包完成（零后端改动）**：
-  - 双端 `byok_ai.rs` 补齐 `ffmpeg` 16kHz 单声道 MP3 转码 + 智谱 `GLM-ASR-2512` 25 秒自动分段切片识别与拼接，归档至 `release\v0.5.1\`。
-- [ ] **待 `v0.5.1` 真机复测验收**：复测智谱 `GLM-ASR-2512 + GLM` 两步歌回三轨歌词生成及 M5 其余功能项。
+- [x] **M5 / M5.1（`v0.5.1`）PC 双端实测通过并暂停冻结**：
+  - 阿里云 `hachi-m5-deploy.tar.gz`（`0006 head`）运行稳定；`BUG-012`（悬浮歌词）与 `BUG-013/014/015`（智谱 GLM-ASR+GLM 流式三段进度条与 4 级容错 JSON 解析）已全部完成实测；PC 端 `frontend/apps/player/` 与 `frontend/apps/admin/` 暂停冻结。
+- [x] **Android 编译基础环境核验通过**：`D:\Android Studio\jbr`（JDK `21.0.8`）、`D:\Android_Studio_Sdk`（`android-36` / `build-tools 35.0.0 & 36.1.0`）、`D:\Android_Studio_Sdk\ndk\27.2.12479018`（`r27c`）均已就绪（开机/编译脚本将会话级注入，不污染系统全局 JDK 8）。
+- [x] **Android A1 规划与架构文档落盘**：`docs/ANDROID_ARCHITECTURE.md`、`docs/PRD.md`（v1.7）、`docs/UI_SPEC.md`（v1.7）已更新对齐。
+- [x] **Android A1（`v0.1.0`）全栈实现、编译签名与归档完成（Gemini，零后端改动、PC 零回归）**：
+  - 完成 `frontend/apps/mobile/` Tauri v2 Android 工程、Kotlin Media3 音频服务与系统桥接插件（`MobileAudioService` / `MobileBridgePlugin` / `SystemHelpers`）、Rust 离线音频缓存及全部移动端 Spotify 风格 UI（首页/搜索/曲库/专辑/全屏三轨歌词/评论/离线缓存/触屏梯度排行与高清海报存相册分享/小米防杀引导与设置）；
+  - 全工作区 `npm run typecheck`（4 包）、`npm run build:mobile`、Rust `aarch64-linux-android` release、`Gradle 8.13 + AGP 8.13.0` `assembleArm64Release` + `lintVital` 全部 0 错误；
+  - 产出 `release\android\v0.1.0\Honey-Starlight_android_v0.1.0-arm64.apk`（`18.04 MB`，v2/v3 验签通过，`arm64-v8a` 单架构，`usesCleartextTraffic=true`），落盘 `docs/tasks/a1-delivery-report.md`。
+- [ ] **待用户真机验收 A1（`v0.1.0`）**：在小米澎湃 OS 1 / MIUI 14 或 Android 10+ 手机安装实测后，修复真机反馈问题（如有）或直接进入阶段 A2（`v0.2.0`：内置 `youtubedl-android` 采集切片 + 手机歌词工作室 + BYOK AI）。
 
 ## 4. 下一步唯一优先动作（Next Action）
-1. 使用 `release\v0.5.1\` 中的最新用户端与管理员端复测智谱 `GLM-ASR-2512` 两步歌回歌词生成（无需重启/更新阿里云容器），并完成 M5 其余新功能实机验收；确认全部通过后按需 `git push origin master`。
+1. 等待用户真机安装 `release\android\v0.1.0\Honey-Starlight_android_v0.1.0-arm64.apk` 并反馈实测结果；验收通过后启动 Android A2（`v0.2.0`）开发。

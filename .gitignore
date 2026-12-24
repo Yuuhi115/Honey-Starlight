@@ -26,12 +26,16 @@ build/
 .vite/
 frontend/**/target/
 frontend/**/gen/
+frontend/**/android/.tauri/
 *.log
 npm-debug.log*
 
 # Local secrets / cookies / scratch
 cookies.txt
 *.local
+*.jks
+*.keystore
+keystore.properties
 release/
 deploy_tar_gz/
 hachi-*-deploy.tar.gz

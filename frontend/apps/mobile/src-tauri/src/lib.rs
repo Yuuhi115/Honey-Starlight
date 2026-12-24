@@ -1,0 +1,356 @@
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::fs;
+use std::path::PathBuf;
+use std::time::UNIX_EPOCH;
+use tauri::{AppHandle, Manager};
+use tauri_plugin_mobile_bridge::MobileBridgeExt;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MobileQueueTrackPayload {
+    pub track_id: String,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub cover_url: Option<String>,
+    pub local_path: Option<String>,
+    pub stream_url: Option<String>,
+    pub duration_sec: i32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MobileAudioSnapshot {
+    pub track_id: Option<String>,
+    pub queue_index: i32,
+    pub position_ms: i64,
+    pub duration_ms: i64,
+    pub buffered_ms: i64,
+    pub is_playing: bool,
+    pub is_buffering: bool,
+    pub speed: f64,
+    pub play_mode: String,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CacheStats {
+    pub count: usize,
+    pub total_bytes: u64,
+    pub track_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceInfo {
+    pub manufacturer: String,
+    pub model: String,
+    pub sdk_int: i32,
+    pub is_xiaomi: bool,
+}
+
+fn cache_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let base = app
+        .path()
+        .app_cache_dir()
+        .map_err(|e| format!("无法获取缓存目录: {e}"))?;
+    let dir = base.join("audio_cache");
+    fs::create_dir_all(&dir).map_err(|e| format!("创建缓存目录失败: {e}"))?;
+    Ok(dir)
+}
+
+fn sanitize_id(raw: &str) -> String {
+    raw.chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect()
+}
+
+fn enforce_cache_limit(dir: &PathBuf, max_bytes: u64) {
+    if max_bytes == 0 {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    let mut files: Vec<(PathBuf, u64, u128)> = Vec::new();
+    let mut total: u64 = 0;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|s| s.to_str()) != Some("audio") {
+            continue;
+        }
+        if let Ok(meta) = entry.metadata() {
+            let size = meta.len();
+            let modified = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_millis())
+                .unwrap_or(0);
+            total = total.saturating_add(size);
+            files.push((path, size, modified));
+        }
+    }
+    if total <= max_bytes {
+        return;
+    }
+    files.sort_by_key(|f| f.2);
+    for (path, size, _) in files {
+        if total <= max_bytes {
+            break;
+        }
+        if fs::remove_file(&path).is_ok() {
+            total = total.saturating_sub(size);
+        }
+    }
+}
+
+#[tauri::command]
+fn cache_get_audio_path(app: AppHandle, track_id: String) -> Result<Option<String>, String> {
+    let dir = cache_dir(&app)?;
+    let path = dir.join(format!("{}.audio", sanitize_id(&track_id)));
+    if path.exists() {
+        Ok(Some(path.to_string_lossy().to_string()))
+    } else {
+        Ok(None)
+    }
+}
+
+#[tauri::command]
+fn cache_save_audio(
+    app: AppHandle,
+    track_id: String,
+    bytes: Vec<u8>,
+    max_bytes: u64,
+) -> Result<String, String> {
+    let dir = cache_dir(&app)?;
+    let path = dir.join(format!("{}.audio", sanitize_id(&track_id)));
+    fs::write(&path, bytes).map_err(|e| format!("写入缓存失败: {e}"))?;
+    enforce_cache_limit(&dir, max_bytes);
+    Ok(path.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+fn cache_delete_audio(app: AppHandle, track_id: String) -> Result<(), String> {
+    let dir = cache_dir(&app)?;
+    let path = dir.join(format!("{}.audio", sanitize_id(&track_id)));
+    if path.exists() {
+        fs::remove_file(path).map_err(|e| format!("删除缓存失败: {e}"))?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn cache_clear_all(app: AppHandle) -> Result<(), String> {
+    let dir = cache_dir(&app)?;
+    if dir.exists() {
+        fs::remove_dir_all(&dir).map_err(|e| format!("清空缓存失败: {e}"))?;
+        fs::create_dir_all(&dir).map_err(|e| format!("重建缓存目录失败: {e}"))?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn cache_get_stats(app: AppHandle) -> Result<CacheStats, String> {
+    let dir = cache_dir(&app)?;
+    let mut track_ids = Vec::new();
+    let mut total_bytes: u64 = 0;
+    if let Ok(entries) = fs::read_dir(&dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|s| s.to_str()) == Some("audio") {
+                if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+                    track_ids.push(stem.to_string());
+                }
+                if let Ok(meta) = entry.metadata() {
+                    total_bytes = total_bytes.saturating_add(meta.len());
+                }
+            }
+        }
+    }
+    Ok(CacheStats {
+        count: track_ids.len(),
+        total_bytes,
+        track_ids,
+    })
+}
+
+#[tauri::command]
+fn mobile_set_auth_context(
+    app: AppHandle,
+    server_url: String,
+    access_token: String,
+    media_ticket: String,
+) -> Result<Value, String> {
+    app.mobile_bridge().invoke(
+        "setAuthContext",
+        json!({
+            "serverUrl": server_url,
+            "accessToken": access_token,
+            "mediaTicket": media_ticket
+        }),
+    )
+}
+
+#[tauri::command]
+fn mobile_set_queue_and_play(
+    app: AppHandle,
+    queue: Vec<MobileQueueTrackPayload>,
+    start_index: i32,
+    play_mode: String,
+    speed: f32,
+) -> Result<Value, String> {
+    app.mobile_bridge().invoke(
+        "setQueueAndPlay",
+        json!({
+            "queue": queue,
+            "startIndex": start_index,
+            "playMode": play_mode,
+            "speed": speed
+        }),
+    )
+}
+
+#[tauri::command]
+fn mobile_update_queue(
+    app: AppHandle,
+    queue: Vec<MobileQueueTrackPayload>,
+    active_track_id: Option<String>,
+) -> Result<Value, String> {
+    app.mobile_bridge().invoke(
+        "updateQueue",
+        json!({
+            "queue": queue,
+            "activeTrackId": active_track_id
+        }),
+    )
+}
+
+#[tauri::command]
+fn mobile_set_play_mode(app: AppHandle, play_mode: String) -> Result<Value, String> {
+    app.mobile_bridge()
+        .invoke("setPlayMode", json!({ "playMode": play_mode }))
+}
+
+#[tauri::command]
+fn mobile_audio_play(app: AppHandle) -> Result<Value, String> {
+    app.mobile_bridge().invoke("audioPlay", json!({}))
+}
+
+#[tauri::command]
+fn mobile_audio_pause(app: AppHandle) -> Result<Value, String> {
+    app.mobile_bridge().invoke("audioPause", json!({}))
+}
+
+#[tauri::command]
+fn mobile_audio_seek(app: AppHandle, position_ms: i64) -> Result<Value, String> {
+    app.mobile_bridge()
+        .invoke("audioSeek", json!({ "positionMs": position_ms }))
+}
+
+#[tauri::command]
+fn mobile_audio_next(app: AppHandle) -> Result<Value, String> {
+    app.mobile_bridge().invoke("audioNext", json!({}))
+}
+
+#[tauri::command]
+fn mobile_audio_previous(app: AppHandle) -> Result<Value, String> {
+    app.mobile_bridge().invoke("audioPrevious", json!({}))
+}
+
+#[tauri::command]
+fn mobile_audio_set_speed(app: AppHandle, speed: f32) -> Result<Value, String> {
+    app.mobile_bridge()
+        .invoke("audioSetSpeed", json!({ "speed": speed }))
+}
+
+#[tauri::command]
+fn mobile_audio_stop(app: AppHandle) -> Result<Value, String> {
+    app.mobile_bridge().invoke("audioStop", json!({}))
+}
+
+#[tauri::command]
+fn mobile_audio_get_state(app: AppHandle) -> Result<MobileAudioSnapshot, String> {
+    app.mobile_bridge().invoke("getAudioState", json!({}))
+}
+
+#[tauri::command]
+fn mobile_set_status_bar_style(app: AppHandle, is_light: bool) -> Result<Value, String> {
+    app.mobile_bridge()
+        .invoke("setStatusBarStyle", json!({ "isLight": is_light }))
+}
+
+#[tauri::command]
+fn mobile_save_image_to_gallery(
+    app: AppHandle,
+    file_name: String,
+    base64_data: String,
+) -> Result<Value, String> {
+    app.mobile_bridge().invoke(
+        "saveImageToGallery",
+        json!({ "fileName": file_name, "base64Data": base64_data }),
+    )
+}
+
+#[tauri::command]
+fn mobile_share_image_file(
+    app: AppHandle,
+    file_name: String,
+    base64_data: String,
+) -> Result<Value, String> {
+    app.mobile_bridge().invoke(
+        "shareImageFile",
+        json!({ "fileName": file_name, "base64Data": base64_data }),
+    )
+}
+
+#[tauri::command]
+fn mobile_open_battery_settings(app: AppHandle) -> Result<Value, String> {
+    app.mobile_bridge().invoke("openBatterySettings", json!({}))
+}
+
+#[tauri::command]
+fn mobile_open_autostart_settings(app: AppHandle) -> Result<Value, String> {
+    app.mobile_bridge()
+        .invoke("openAutostartSettings", json!({}))
+}
+
+#[tauri::command]
+fn mobile_get_device_info(app: AppHandle) -> Result<DeviceInfo, String> {
+    app.mobile_bridge().invoke("getDeviceInfo", json!({}))
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_mobile_bridge::init())
+        .invoke_handler(tauri::generate_handler![
+            cache_get_audio_path,
+            cache_save_audio,
+            cache_delete_audio,
+            cache_clear_all,
+            cache_get_stats,
+            mobile_set_auth_context,
+            mobile_set_queue_and_play,
+            mobile_update_queue,
+            mobile_set_play_mode,
+            mobile_audio_play,
+            mobile_audio_pause,
+            mobile_audio_seek,
+            mobile_audio_next,
+            mobile_audio_previous,
+            mobile_audio_set_speed,
+            mobile_audio_stop,
+            mobile_audio_get_state,
+            mobile_set_status_bar_style,
+            mobile_save_image_to_gallery,
+            mobile_share_image_file,
+            mobile_open_battery_settings,
+            mobile_open_autostart_settings,
+            mobile_get_device_info,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Honey & Starlight Mobile");
+}
