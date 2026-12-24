@@ -31,6 +31,10 @@ frontend/**/android/.tauri/
 npm-debug.log*
 
 # Local secrets / cookies / scratch
+.env
+.env.*
+!.env.example
+docs/.codex-checkpoint.json
 cookies.txt
 *.local
 *.jks
