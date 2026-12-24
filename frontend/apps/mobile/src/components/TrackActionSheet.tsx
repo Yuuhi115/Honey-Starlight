@@ -65,7 +65,7 @@ export const TrackActionSheet: React.FC<TrackActionSheetProps> = ({
   const addToPlaylist = async (pl: PlaylistSummary) => {
     if (!track) return;
     try {
-      await api.post(`/api/v1/playlists/${pl.id}/tracks`, { track_id: track.id });
+      await api.post(`/api/v1/playlists/${pl.id}/tracks`, { track_ids: [track.id] });
       notify(`已加入歌单「${pl.name}」`, "success");
       onClose();
     } catch (err) {

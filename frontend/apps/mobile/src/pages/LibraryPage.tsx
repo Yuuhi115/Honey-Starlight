@@ -66,7 +66,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
     setLoading(true);
     try {
       if (tab === "tracks") {
-        const params = new URLSearchParams({ page: "1", page_size: "120", sort: "latest" });
+        const params = new URLSearchParams({ page: "1", page_size: "200", sort: "newest" });
         if (category !== "all") params.set("category", category);
         const res = await api.get<PaginatedResponse<TrackSummary>>(`/api/v1/tracks?${params.toString()}`);
         setTracks(res.items);

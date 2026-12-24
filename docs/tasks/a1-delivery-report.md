@@ -48,7 +48,7 @@
 - **对齐与正式签名**：经 `build-tools 36.1.0` `zipalign -p 4` + `apksigner`（本地持久化 `.gitignore` 密钥 `honey-starlight-release.jks`，确保后续 `v0.2.0`/`v0.3.0` 可直接覆盖升级）签名并验签通过：
   - **归档路径**：`release\android\v0.1.0\Honey-Starlight_android_v0.1.0-arm64.apk`
   - **包体大小**：`18.04 MB`（`18,918,788 bytes`，符合 15–25 MB 预期）
-  - **SHA-256**：`3A1A0782912BDB5053897B8B44B7B0BBA4D6D47E502CBA7DE5DCE25649EE4BC6`
+  - **SHA-256**：`59FFE7DF73B205A65112AA6C9172CDFF4723695B177FD8CA4FF886A0F978B578`
   - **签名方案**：`APK Signature Scheme v2 = true`、`v3 = true`（`Verifies`）
   - **清单核验（`aapt2`）**：`package=com.honeystarlight.mobile`、`versionName=0.1.0`、`versionCode=1000`、`compileSdk/targetSdk=36`、`minSdk=26`、`native-code='arm64-v8a'`、`usesCleartextTraffic=true`、`MobileAudioService (mediaPlayback)` 均已确认无误。
 

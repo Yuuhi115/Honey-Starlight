@@ -40,7 +40,7 @@ export const HomePage: React.FC<HomePageProps> = ({
     let alive = true;
     setLoading(true);
     void Promise.all([
-      api.get<PaginatedResponse<TrackSummary>>("/api/v1/tracks?page=1&page_size=5&sort=latest"),
+      api.get<PaginatedResponse<TrackSummary>>("/api/v1/tracks?page=1&page_size=5&sort=newest"),
       api.get<{ items: AlbumSummary[] }>("/api/v1/albums"),
     ])
       .then(([trackRes, albumRes]) => {

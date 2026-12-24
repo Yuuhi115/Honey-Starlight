@@ -7,7 +7,8 @@
     "dev": "vite --port 1422 --host",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --port 1422",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "tauri": "tauri"
   },
   "dependencies": {
     "@honey-starlight/shared": "*",
