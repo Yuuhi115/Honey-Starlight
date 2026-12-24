@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { PlayTicketResponse, TrackSummary } from "@honey-starlight/shared";
 import {
+  downloadCachedAudio,
   getCachedAudioPath,
   getCacheStats,
   isTauriMobile,
@@ -14,7 +15,6 @@ import {
   nativeSetPlayMode,
   nativeSetQueueAndPlay,
   nativeUpdateQueue,
-  saveCachedAudioBytes,
   saveCachedMeta,
   type MobileQueueTrackPayload,
 } from "../lib/mobileBridge";
@@ -148,11 +148,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
       setCachingTrackIds((prev) => new Set(prev).add(track.id));
       try {
-        const res = await fetch(streamUrl);
-        if (!res.ok) throw new Error(`下载失败 (${res.status})`);
-        const buf = new Uint8Array(await res.arrayBuffer());
         const maxBytes = Math.round(settings.cacheLimitGb * 1024 * 1024 * 1024);
-        await saveCachedAudioBytes(track.id, buf, maxBytes);
+        await downloadCachedAudio(track.id, streamUrl, maxBytes);
         saveCachedMeta(track);
         setCachedTrackIds((prev) => new Set(prev).add(track.id));
         if (!silent) notify(`已离线缓存「${track.title}」`, "success");

@@ -13,6 +13,11 @@ import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
 
 @InvokeArg
 class AuthContextArgs {
@@ -73,8 +78,16 @@ class ImagePayloadArgs {
     var base64Data: String = ""
 }
 
+@InvokeArg
+class DownloadFileArgs {
+    var url: String = ""
+    var targetPath: String = ""
+}
+
 @TauriPlugin
 class MobileBridgePlugin(private val activity: Activity) : Plugin(activity) {
+
+    private val downloadExecutor = Executors.newSingleThreadExecutor()
 
     override fun load(webView: WebView) {
         super.load(webView)
@@ -288,5 +301,59 @@ class MobileBridgePlugin(private val activity: Activity) : Plugin(activity) {
             .put("sdkInt", Build.VERSION.SDK_INT)
             .put("isXiaomi", SystemHelpers.isXiaomiDevice())
         invoke.resolve(obj)
+    }
+
+    @Command
+    fun downloadToFile(invoke: Invoke) {
+        val args = invoke.parseArgs(DownloadFileArgs::class.java)
+        if (args.url.isBlank() || args.targetPath.isBlank()) {
+            invoke.reject("下载参数缺失")
+            return
+        }
+        downloadExecutor.execute {
+            val targetFile = File(args.targetPath)
+            val tmpFile = File("${args.targetPath}.tmp")
+            var conn: HttpURLConnection? = null
+            try {
+                targetFile.parentFile?.let { if (!it.exists()) it.mkdirs() }
+                conn = (URL(args.url).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 15000
+                    readTimeout = 30000
+                    instanceFollowRedirects = true
+                }
+                val code = conn.responseCode
+                if (code !in 200..299) {
+                    invoke.reject("下载失败 (HTTP $code)")
+                    return@execute
+                }
+                var totalBytes = 0L
+                conn.inputStream.use { input ->
+                    FileOutputStream(tmpFile).use { output ->
+                        val buffer = ByteArray(32 * 1024)
+                        while (true) {
+                            val n = input.read(buffer)
+                            if (n <= 0) break
+                            output.write(buffer, 0, n)
+                            totalBytes += n
+                        }
+                        output.flush()
+                    }
+                }
+                if (targetFile.exists()) {
+                    targetFile.delete()
+                }
+                if (!tmpFile.renameTo(targetFile)) {
+                    tmpFile.copyTo(targetFile, overwrite = true)
+                    tmpFile.delete()
+                }
+                invoke.resolve(JSObject().put("bytes", totalBytes).put("path", targetFile.absolutePath))
+            } catch (e: Exception) {
+                runCatching { if (tmpFile.exists()) tmpFile.delete() }
+                invoke.reject("离线缓存下载失败: ${e.message ?: "网络异常"}")
+            } finally {
+                conn?.disconnect()
+            }
+        }
     }
 }

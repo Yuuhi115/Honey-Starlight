@@ -114,6 +114,19 @@ export async function saveCachedAudioBytes(
   });
 }
 
+export async function downloadCachedAudio(
+  trackId: string,
+  streamUrl: string,
+  maxBytes: number
+): Promise<string | null> {
+  if (!isTauriMobile()) return null;
+  return invokeNative<string>("cache_download_audio", {
+    trackId,
+    streamUrl,
+    maxBytes,
+  });
+}
+
 export async function deleteCachedAudio(trackId: string): Promise<void> {
   if (isTauriMobile()) {
     await invokeNative("cache_delete_audio", { trackId });

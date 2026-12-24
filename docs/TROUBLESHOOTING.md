@@ -6,6 +6,25 @@
 
 ---
 
+## BUG-017（A1 / 2026-12-25）：Android `v0.1.0` 播放任意歌曲后精准 30 秒闪退（`ForegroundServiceDidNotStartInTimeException`）
+
+- **影响范围**：Android 移动端 `frontend/apps/mobile/tauri-plugin-mobile-bridge/android/src/main/java/com/honeystarlight/mobilebridge/MobileAudioService.kt`、`MobileBridgePlugin.kt`、`src-tauri/src/lib.rs`、`src/state/PlayerContext.tsx`
+- **错误现象**：打开 Android 端并随便播放任意一首歌曲后，精准在 30 秒时 App 直接闪退，且播放期间未出现系统通知栏/锁屏媒体播控卡片。
+- **根本原因**：
+  1. **Media3 `MediaSessionService` 未注册 Session 导致永远未调用 `startForeground()`（直接触发精准 30 秒强杀）**：`MobileAudioService.ensureAndRun()` 启动音频服务时直接调用了 `ContextCompat.startForegroundService(context, intent)`，向 Android `ActivityManagerService` 触发了 `DEFAULT_SERVICE_START_FOREGROUND_TIMEOUT_MS`（现代 Android / 澎湃 OS 为精准 `30,000 ms`）前台服务倒计时；然而 `MobileAudioService.onCreate()` 创建 `MediaSession` 后**遗漏调用 `addSession(session)`**，且没有外部 `MediaController` 绑定触发 `onGetSession()`，导致 `MediaSessionService` 内部的 `sessions` 映射为空、`MediaNotificationManager` 从未创建媒体通知也从未调用 `Service.startForeground()`，最终 30 秒倒计时归零触发 `ForegroundServiceDidNotStartInTimeException` 闪退；
+  2. **自动离线缓存大文件 JSON IPC 潜在 OOM 隐患（顺手根治）**：默认 `cachePolicy = "auto"` 时，`PlayerContext.cacheTrackInBackground()` 在 WebView 里完整 `fetch()` 音频后通过 `Array.from(bytes)` 经 JSON IPC 传入 Rust，遇到大体积 FLAC/无损音轨易导致 WebView 卡顿或 OOM。
+- **修复方案**（覆盖重签 `Honey-Starlight_android_v0.1.0-arm64.apk`，零后端改动，待真机复测）：
+  - `MobileAudioService.onCreate()` 创建 `MediaSession` 后立即调用 `addSession(session)`（并在 `onDestroy()` 中 `removeSession(session)`、`onTaskRemoved()` 检查 `isPlaybackOngoing`），使 `MediaNotificationManager` 自动接管媒体通知卡片并同步完成 `startForegroundService` + `startForeground(..., FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)`；
+  - `MobileAudioService.ensureAndRun()` 改为由前台 UI 调用 `appCtx.startService(intent)`（仅在极少数 `IllegalStateException` 时回退 `startForegroundService`），由 Media3 `MediaNotificationManager` 在真正开始播放时原子升格为前台服务，彻底杜绝「播放失败/秒暂停却残留 30 秒倒计时」的边界闪退；
+  - 新增 Kotlin `MobileBridgePlugin.downloadToFile`（独立后台线程 `HttpURLConnection` 32KB 流式写 `.tmp` 并原子重命名）与 Rust `async fn cache_download_audio`，`PlayerContext` 全面切换至原生流式离线缓存，彻底消除 WebView `Array.from(bytes)` 内存峰值；
+  - 全工作区 `npm run typecheck`、`npm run build:mobile`、Rust `aarch64-linux-android` release、`Gradle assembleArm64Release` 与同密钥 `zipalign + apksigner` 验签通过（新 SHA-256：`F4B77F128F0C38D5BF1F2F5694EC0A3C7BDD3B4F10C6B1F051344ED96FE22236`）。
+- **防复发规范**：
+  1. 凡是继承 Media3 `MediaSessionService` 并自行管理生命周期的服务，若未通过 `MediaController` 绑定触发 `onGetSession()`，**必须**在 `onCreate()` 构建 `MediaSession` 后立即显式调用 `addSession(session)`，且优先使用 `startService()` 启动交由 `MediaNotificationManager` 在起播时自行升格为前台服务；
+  2. 移动端大文件（音频/视频）下载缓存严禁经过 WebView `Array.from(Uint8Array)` JSON IPC，必须走 Kotlin/Rust 原生流式落盘；
+  3. 注意 `npx tauri android build --apk --target aarch64` 默认输出路径为 `apk/universal/release/`，签名归档 `arm64` 专用包前务必执行 `assembleArm64Release` 并核对产物的修改时间与新 SHA-256，防止误签旧包。
+
+---
+
 ## BUG-016（A1 / 2026-12-25）：Android `v0.1.0` 登录后进入首页与曲库报「请求参数校验失败」且曲库空白
 
 - **影响范围**：Android 移动端 `frontend/apps/mobile/src/pages/HomePage.tsx`、`LibraryPage.tsx`、`components/TrackActionSheet.tsx`

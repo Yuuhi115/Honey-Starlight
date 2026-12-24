@@ -141,7 +141,9 @@ class MobileAudioService : MediaSessionService() {
         if (sessionPendingIntent != null) {
             builder.setSessionActivity(sessionPendingIntent)
         }
-        mediaSession = builder.build()
+        val session = builder.build()
+        mediaSession = session
+        addSession(session)
         activeService = this
 
         pendingAction?.let { action ->
@@ -155,7 +157,7 @@ class MobileAudioService : MediaSessionService() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        if (!exoPlayer.isPlaying) {
+        if (!isPlaybackOngoing && !exoPlayer.isPlaying && !exoPlayer.playWhenReady) {
             stopSelf()
         }
     }
@@ -163,9 +165,12 @@ class MobileAudioService : MediaSessionService() {
     override fun onDestroy() {
         if (activeService === this) activeService = null
         netExecutor.shutdownNow()
-        mediaSession?.run {
-            player.release()
-            release()
+        mediaSession?.let { session ->
+            if (isSessionAdded(session)) {
+                removeSession(session)
+            }
+            session.player.release()
+            session.release()
         }
         mediaSession = null
         super.onDestroy()
@@ -429,8 +434,15 @@ class MobileAudioService : MediaSessionService() {
                 return
             }
             pendingAction = action
-            val intent = Intent(context.applicationContext, MobileAudioService::class.java)
-            ContextCompat.startForegroundService(context.applicationContext, intent)
+            val appCtx = context.applicationContext
+            val intent = Intent(appCtx, MobileAudioService::class.java)
+            try {
+                // Start as normal service from foreground UI; MediaNotificationManager
+                // automatically promotes to foreground service once playback starts.
+                appCtx.startService(intent)
+            } catch (_: IllegalStateException) {
+                ContextCompat.startForegroundService(appCtx, intent)
+            }
         }
     }
 }

@@ -133,6 +133,35 @@ fn cache_save_audio(
 }
 
 #[tauri::command]
+async fn cache_download_audio(
+    app: AppHandle,
+    track_id: String,
+    stream_url: String,
+    max_bytes: u64,
+) -> Result<String, String> {
+    let dir = cache_dir(&app)?;
+    let path = dir.join(format!("{}.audio", sanitize_id(&track_id)));
+    let target_path = path.to_string_lossy().to_string();
+    let app_clone = app.clone();
+    let target_clone = target_path.clone();
+
+    tauri::async_runtime::spawn_blocking(move || -> Result<Value, String> {
+        app_clone.mobile_bridge().invoke(
+            "downloadToFile",
+            json!({
+                "url": stream_url,
+                "targetPath": target_clone
+            }),
+        )
+    })
+    .await
+    .map_err(|e| format!("后台缓存任务异常: {e}"))??;
+
+    enforce_cache_limit(&dir, max_bytes);
+    Ok(target_path)
+}
+
+#[tauri::command]
 fn cache_delete_audio(app: AppHandle, track_id: String) -> Result<(), String> {
     let dir = cache_dir(&app)?;
     let path = dir.join(format!("{}.audio", sanitize_id(&track_id)));
@@ -329,6 +358,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             cache_get_audio_path,
             cache_save_audio,
+            cache_download_audio,
             cache_delete_audio,
             cache_clear_all,
             cache_get_stats,
