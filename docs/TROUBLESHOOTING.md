@@ -6,6 +6,23 @@
 
 ---
 
+## BUG-016（A1 / 2026-12-25）：Android `v0.1.0` 登录后进入首页与曲库报「请求参数校验失败」且曲库空白
+
+- **影响范围**：Android 移动端 `frontend/apps/mobile/src/pages/HomePage.tsx`、`LibraryPage.tsx`、`components/TrackActionSheet.tsx`
+- **错误现象**：Android 端正常登录进入应用后，首页与切到曲库页顶部均弹出红色提示「请求参数校验失败」（HTTP 400 `VALIDATION_ERROR`），首页专辑/最新单曲与曲库列表均为空白。
+- **根本原因（两处移动端与后端契约错配）**：
+  1. **排序枚举不匹配（直接导致首页与曲库报错）**：后端 `backend/app/catalog.py` 的 `GET /api/v1/tracks` 仅允许 `sort: Literal["newest", "release_date", "title"]`，移动端 `HomePage.tsx` 与 `LibraryPage.tsx` 误传了 `sort=latest`（混淆了评论接口 `sort="latest" | "hot"`），触发 FastAPI `RequestValidationError` 返回 400「请求参数校验失败」；
+  2. **加入歌单请求体字段不匹配（全量对表顺带扫出）**：后端 `POST /api/v1/playlists/{playlist_id}/tracks`（`PlaylistTracks` 开启 `extra="forbid"`）要求 `{ track_ids: [UUID] }`，但 `TrackActionSheet.tsx` 误传 `{ track_id: track.id }`。
+- **修复方案**（commit `ce196fe`，覆盖重签 `Honey-Starlight_android_v0.1.0-arm64.apk`，零后端改动，已真机复测通过）：
+  - 将 `HomePage.tsx` 与 `LibraryPage.tsx` 的 `/api/v1/tracks` 查询参数修正为 `sort=newest`（曲库单页上限提升至 `200`）；
+  - 将 `TrackActionSheet.tsx` 加入歌单请求体修正为 `{ track_ids: [track.id] }`；
+  - 逐一对照 `backend/app/schemas.py` 与全部后端路由复核了移动端所有其余接口（登录/注册/刷新/收藏/歌单/专辑/原唱/搜索/评论/歌词/播放票据/梯度榜/均分榜），确认 100% 匹配，并顺手补齐 `frontend/apps/mobile/package.json` 的 `"tauri": "tauri"` 脚本；
+  - 同密钥增量重编并重签 `release\android\v0.1.0\Honey-Starlight_android_v0.1.0-arm64.apk`（用户真机直接覆盖安装后确认恢复正常）。
+- **防复发规范**：
+  1. 新增客户端（如 Android A2/A3）编写任何后端 API 调用前，必须直接核对 `backend/app/schemas.py` 与对应路由签名（尤其是 `Literal` 枚举值与 `extra="forbid"` 的 Pydantic Body 字段），或优先在 `frontend/packages/shared/` 复用强类型 API 封装，严禁凭记忆手拼 query 参数名与请求体字段。
+
+---
+
 ## BUG-015（M5.1 / 2026-12-23）：轻量模型（如 `glm-4.5-flash`）生成长三轨 JSON 出现轻度标点瑕疵导致 `JSON.parse` 整包失败
 
 - **影响范围**：双端共享层 `frontend/packages/shared/src/utils/lyrics.ts`、`ByokLyricsModal.tsx`

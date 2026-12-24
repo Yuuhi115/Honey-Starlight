@@ -54,8 +54,10 @@
 
 ---
 
-## 3. 真机实测清单（待用户在小米澎湃 OS / MIUI 14 或 Android 10+ 手机上验证）
-- [ ] 安装 `release\android\v0.1.0\Honey-Starlight_android_v0.1.0-arm64.apk` 并冷启动，确认默认亮色蜂蜜米白主题与隐式服务器直连登录正常；
+## 3. 真机联调修复与实测清单
+- **已修复真机缺陷（`BUG-016` / commit `ce196fe`，已真机复测通过）**：修复 `HomePage` / `LibraryPage` 请求 `/api/v1/tracks` 误传 `sort=latest`（应为 `sort=newest`）导致 400 校验失败与曲库空白，以及 `TrackActionSheet` 加入歌单误传 `track_id`（应为 `track_ids: [id]`）的契约错配；已按 `backend/app/schemas.py` 完成全量接口核对并同密钥重签覆盖归档。
+
+- [x] 安装 `release\android\v0.1.0\Honey-Starlight_android_v0.1.0-arm64.apk` 并冷启动，确认默认亮色蜂蜜米白主题、隐式服务器直连登录及首页/曲库正常加载（`BUG-016` 修复后已复测通过）；
 - [ ] 播放云端歌曲后锁屏/切后台，验证下拉控制中心与锁屏媒体播控卡片（封面、进度条、切歌、蓝牙耳机暂停/恢复）；
 - [ ] 全屏播放页验证三轨滚动歌词、倍速切换、评论抽屉与离线缓存断网播放；
 - [ ] 验证个人梯度表触屏分级、云端同步、全站均分榜，以及高清梯度海报「保存到相册」与「系统分享」；
