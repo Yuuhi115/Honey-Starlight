@@ -1,8 +1,8 @@
 # 项目断点状态（SESSION_STATE）
 
-- **最后更新**：2026-12-25 01:52
-- **当前阶段**：`Android 用户端 A1（v0.1.0）开发、编译签名与归档已完成（已修复 BUG-016 并真机通过，已修复 BUG-017 起播 30 秒闪退并重签归档待复测），待真机验收通过后推进 A2（v0.2.0）`（PC 双端 `v0.5.1` 已实测通过并**暂停冻结**）
-- **当前状态**：`阿里云 M5 后端（Alembic head = 0006）在线稳定运行，A1 零后端改动；Android A1 正式签名包 release\android\v0.1.0\Honey-Starlight_android_v0.1.0-arm64.apk（18.08 MB，v2/v3 验签通过）已更新归档，交付报告 docs/tasks/a1-delivery-report.md 已同步`
+- **最后更新**：2026-12-28 21:12
+- **当前阶段**：`Android 用户端 A1（v0.1.0）真机验收通过（含 BUG-016 / BUG-017 复测通过），下一步推进 Android A2（v0.2.0）`（PC 双端 `v0.5.1` 已实测通过并**暂停冻结**）
+- **当前状态**：`阿里云 M5 后端（Alembic head = 0006）在线稳定运行，A1/A2 零后端改动；Android A1 正式签名包 release\android\v0.1.0\Honey-Starlight_android_v0.1.0-arm64.apk（18.08 MB，v2/v3 验签通过）已真机验收通过，准备启动 A2（v0.2.0）开发`
 
 ## 1. 关键入口索引（防幻觉精准定位，勿盲扫全仓）
 - 设计文档：[PRD.md](file:///e:/hachi%20player/docs/PRD.md)、[UI_SPEC.md](file:///e:/hachi%20player/docs/UI_SPEC.md)（已升级至 `v1.7`，锁定 Android A1–A3 规划与移动端交互规范）、[ANDROID_ARCHITECTURE.md](file:///e:/hachi%20player/docs/ANDROID_ARCHITECTURE.md)（新建 `v1.0`，锁定 Tauri 2 Android + Kotlin 三插件架构与小米澎湃 OS 1 / MIUI 14 适配）、[API_CONTRACT.md](file:///e:/hachi%20player/docs/API_CONTRACT.md)（`v1.6`，后端零改动直接复用）
@@ -12,7 +12,7 @@
   - 共享层：`frontend/packages/shared/`（严格遵循**只增不改 Additive-Only**，含 `ApiClient`、`types/local.ts`、`types/byok.ts`、`ByokLyricsModal.tsx`、`RangeReanchorModal.tsx`、`utils/lyrics.ts` 4 级容错三轨 JSON 解析与区间重锚定）
   - PC 用户端桌面 App（`v0.5.1`，**已验收并暂停冻结，不动代码**）：`frontend/apps/player/`
   - PC 管理员端桌面 App（`v0.5.1`，**已验收并暂停冻结，不动代码**）：`frontend/apps/admin/`
-  - Android 用户端 App（`v0.1.0` A1 已打包待真机验收，独立子包）：`frontend/apps/mobile/`（Tauri v2 Android + React 18 + Tailwind + Kotlin Media3 插件 `tauri-plugin-mobile-bridge`，仅构建 `arm64-v8a`，默认亮色蜂蜜米白主题与隐式后端地址）
+  - Android 用户端 App（`v0.1.0` A1 已真机验收通过，准备推进 A2 `v0.2.0`，独立子包）：`frontend/apps/mobile/`（Tauri v2 Android + React 18 + Tailwind + Kotlin Media3 插件 `tauri-plugin-mobile-bridge`，仅构建 `arm64-v8a`，默认亮色蜂蜜米白主题与隐式后端地址）
 - 本机正式打包产物（`release/`，已 `.gitignore`；**强制归档规范**）：
   - Windows 桌面端：`release\vX.Y.Z\`（最新为 `release\v0.5.1\`：`Honey & Starlight_v0.5.1.exe`、`Honey & Starlight_v0.5.1_Setup.exe`、`Honey & Starlight Studio_v0.5.1.exe`；历史 `v0.1.0` ~ `v0.5.0`）
   - Android 移动端（独立版本号从 `v0.1.0` 起算）：`release\android\vX.Y.Z\Honey-Starlight_android_vX.Y.Z-arm64.apk`（A1 对应 `release\android\v0.1.0\`）
@@ -54,7 +54,8 @@
   - 完成 `frontend/apps/mobile/` Tauri v2 Android 工程、Kotlin Media3 音频服务与系统桥接插件（`MobileAudioService` / `MobileBridgePlugin` / `SystemHelpers`）、Rust 离线音频缓存及全部移动端 Spotify 风格 UI（首页/搜索/曲库/专辑/全屏三轨歌词/评论/离线缓存/触屏梯度排行与高清海报存相册分享/小米防杀引导与设置）；
   - 全工作区 `npm run typecheck`（4 包）、`npm run build:mobile`、Rust `aarch64-linux-android` release、`Gradle 8.13 + AGP 8.13.0` `assembleArm64Release` + `lintVital` 全部 0 错误；
   - 产出 `release\android\v0.1.0\Honey-Starlight_android_v0.1.0-arm64.apk`（`18.08 MB`，v2/v3 验签通过，`arm64-v8a` 单架构，`usesCleartextTraffic=true`，已含 `BUG-016` 与 `BUG-017` 修复），落盘 `docs/tasks/a1-delivery-report.md`。
-- [ ] **待用户真机验收 A1（`v0.1.0`）**：在小米澎湃 OS 1 / MIUI 14 或 Android 10+ 手机安装实测后，修复真机反馈问题（如有）或直接进入阶段 A2（`v0.2.0`：内置 `youtubedl-android` 采集切片 + 手机歌词工作室 + BYOK AI）。
+- [x] **Android A1（`v0.1.0`）真机验收通过**：用户已在真机完成安装与全流程实测（`BUG-016` 参数错配与 `BUG-017` 起播 30 秒闪退均已复测通过）。
+- [ ] **待启动 Android A2（`v0.2.0`）**：集成 Kotlin `youtubedl-android`（`yt-dlp` + `ffmpeg`）前台采集切片服务、手机纯本地曲库 + 混合歌单、移动端歌词工作室（网易云/LRCLIB/LRC/BYOK AI 三段流式生成 + 全屏触屏 Tap-to-Sync 打点台 + 区间重锚定）。
 
 ## 4. 下一步唯一优先动作（Next Action）
-1. 等待用户真机安装 `release\android\v0.1.0\Honey-Starlight_android_v0.1.0-arm64.apk` 并反馈实测结果；验收通过后启动 Android A2（`v0.2.0`）开发。
+1. 等待用户确认后启动 **Android A2（`v0.2.0`）** 开发（如需先将本地未推送的 3 个 A1 修复提交推送至 `origin/master` 或发布 Android `v0.1.0` Release，可先完成再进 A2）。

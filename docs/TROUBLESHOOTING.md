@@ -13,7 +13,7 @@
 - **根本原因**：
   1. **Media3 `MediaSessionService` 未注册 Session 导致永远未调用 `startForeground()`（直接触发精准 30 秒强杀）**：`MobileAudioService.ensureAndRun()` 启动音频服务时直接调用了 `ContextCompat.startForegroundService(context, intent)`，向 Android `ActivityManagerService` 触发了 `DEFAULT_SERVICE_START_FOREGROUND_TIMEOUT_MS`（现代 Android / 澎湃 OS 为精准 `30,000 ms`）前台服务倒计时；然而 `MobileAudioService.onCreate()` 创建 `MediaSession` 后**遗漏调用 `addSession(session)`**，且没有外部 `MediaController` 绑定触发 `onGetSession()`，导致 `MediaSessionService` 内部的 `sessions` 映射为空、`MediaNotificationManager` 从未创建媒体通知也从未调用 `Service.startForeground()`，最终 30 秒倒计时归零触发 `ForegroundServiceDidNotStartInTimeException` 闪退；
   2. **自动离线缓存大文件 JSON IPC 潜在 OOM 隐患（顺手根治）**：默认 `cachePolicy = "auto"` 时，`PlayerContext.cacheTrackInBackground()` 在 WebView 里完整 `fetch()` 音频后通过 `Array.from(bytes)` 经 JSON IPC 传入 Rust，遇到大体积 FLAC/无损音轨易导致 WebView 卡顿或 OOM。
-- **修复方案**（覆盖重签 `Honey-Starlight_android_v0.1.0-arm64.apk`，零后端改动，待真机复测）：
+- **修复方案**（commit `a58c64c`，覆盖重签 `Honey-Starlight_android_v0.1.0-arm64.apk`，零后端改动，已真机复测通过）：
   - `MobileAudioService.onCreate()` 创建 `MediaSession` 后立即调用 `addSession(session)`（并在 `onDestroy()` 中 `removeSession(session)`、`onTaskRemoved()` 检查 `isPlaybackOngoing`），使 `MediaNotificationManager` 自动接管媒体通知卡片并同步完成 `startForegroundService` + `startForeground(..., FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)`；
   - `MobileAudioService.ensureAndRun()` 改为由前台 UI 调用 `appCtx.startService(intent)`（仅在极少数 `IllegalStateException` 时回退 `startForegroundService`），由 Media3 `MediaNotificationManager` 在真正开始播放时原子升格为前台服务，彻底杜绝「播放失败/秒暂停却残留 30 秒倒计时」的边界闪退；
   - 新增 Kotlin `MobileBridgePlugin.downloadToFile`（独立后台线程 `HttpURLConnection` 32KB 流式写 `.tmp` 并原子重命名）与 Rust `async fn cache_download_audio`，`PlayerContext` 全面切换至原生流式离线缓存，彻底消除 WebView `Array.from(bytes)` 内存峰值；
