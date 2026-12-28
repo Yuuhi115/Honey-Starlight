@@ -24,6 +24,7 @@ import {
   crawlerReset,
   crawlerStartSingle,
   crawlerStartSlice,
+  crawlerUpdateYtDlp,
   loadCrawlerSettings,
   saveCrawlerSettings,
   type CookiesStatus,
@@ -68,6 +69,8 @@ export const CrawlStudioPage: React.FC<CrawlStudioPageProps> = ({
   const [mode, setMode] = useState<CrawlMode>("single");
   const [url, setUrl] = useState("");
   const [probing, setProbing] = useState(false);
+  const [probeError, setProbeError] = useState<string | null>(null);
+  const [updatingKernel, setUpdatingKernel] = useState(false);
   const [probedDuration, setProbedDuration] = useState(0);
   const [qualityMode, setQualityMode] = useState<SliceQualityMode>(settings.defaultQuality);
 
@@ -149,6 +152,7 @@ export const CrawlStudioPage: React.FC<CrawlStudioPageProps> = ({
       return;
     }
     setProbing(true);
+    setProbeError(null);
     try {
       const info = await crawlerProbeUrl({
         url: url.trim(),
@@ -165,9 +169,24 @@ export const CrawlStudioPage: React.FC<CrawlStudioPageProps> = ({
       }
       setStep(2);
     } catch (err) {
-      notify(err instanceof Error ? err.message : "解析链接失败，可尝试配置代理或 Cookies", "error");
+      const msg = err instanceof Error ? err.message : "解析链接失败，请检查网络、内核或 Cookies";
+      setProbeError(msg);
+      notify(msg, "error");
     } finally {
       setProbing(false);
+    }
+  };
+
+  const handleQuickUpdateKernel = async () => {
+    setUpdatingKernel(true);
+    try {
+      const res = await crawlerUpdateYtDlp(settings.proxyUrl, settings.mirrorPrefix);
+      setProbeError(null);
+      notify(`yt-dlp 内核已更新至 ${res.version}，请重新点击解析`, "success");
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "热更新失败，请检查网络或代理设置", "error");
+    } finally {
+      setUpdatingKernel(false);
     }
   };
 
@@ -423,6 +442,29 @@ export const CrawlStudioPage: React.FC<CrawlStudioPageProps> = ({
             >
               跳过解析，直接手动填写信息 →
             </button>
+
+            {probeError && (
+              <div className="space-y-2.5 rounded-2xl border border-[var(--status-danger)]/30 bg-[var(--status-danger)]/10 p-3 text-xs text-[var(--status-danger)]">
+                <p className="leading-relaxed">{probeError}</p>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={updatingKernel}
+                    onClick={() => void handleQuickUpdateKernel()}
+                    className="min-h-[38px] flex-1 rounded-xl bg-[var(--accent-honey)] px-3 text-xs font-semibold text-white disabled:opacity-60"
+                  >
+                    {updatingKernel ? "正在更新 yt-dlp..." : "一键热更新 yt-dlp 内核"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSettingsOpen(true)}
+                    className="min-h-[38px] rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)]"
+                  >
+                    代理 / Cookies
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

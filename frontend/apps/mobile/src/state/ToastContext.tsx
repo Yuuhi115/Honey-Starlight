@@ -32,7 +32,8 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         {items.map((item) => (
           <div
             key={item.id}
-            className={`hs-fade-in max-w-sm rounded-2xl px-4 py-2.5 text-center text-xs font-medium shadow-lg backdrop-blur-md ${
+            onClick={() => setItems((prev) => prev.filter((x) => x.id !== item.id))}
+            className={`hs-fade-in pointer-events-auto max-h-32 max-w-sm overflow-hidden break-words rounded-2xl px-4 py-2.5 text-center text-xs font-medium shadow-lg backdrop-blur-md ${
               item.tone === "error"
                 ? "bg-[#d64545] text-white"
                 : item.tone === "success"
@@ -40,7 +41,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                   : "border border-[var(--border-strong)] bg-[var(--bg-surface-solid)] text-[var(--text-primary)]"
             }`}
           >
-            {item.message}
+            <p className="line-clamp-4">{item.message}</p>
           </div>
         ))}
       </div>

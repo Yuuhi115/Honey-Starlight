@@ -35,6 +35,9 @@ object CrawlerEngine {
     fun isInitialized(): Boolean = engineReady
 
     fun getYtDlpVersion(context: Context): String {
+        val prefs = context.applicationContext.getSharedPreferences("hs_crawler_prefs", Context.MODE_PRIVATE)
+        val saved = prefs.getString("ytdlp_version", null)?.trim()
+        if (!saved.isNullOrBlank()) return saved
         return runCatching {
             YoutubeDL.getInstance().version(context.applicationContext) ?: "bundled"
         }.getOrDefault("bundled")
@@ -74,7 +77,9 @@ object CrawlerEngine {
     ) {
         req.addOption("--no-playlist")
         req.addOption("--no-mtime")
+        req.addOption("--no-update")
         req.addOption("--no-check-certificates")
+        req.addOption("--remote-components", "ejs:github")
         val cleanProxy = proxyUrl?.trim().orEmpty()
         if (cleanProxy.isNotBlank()) {
             req.addOption("--proxy", cleanProxy)
@@ -88,6 +93,36 @@ object CrawlerEngine {
         if (customArgs.isNotBlank()) {
             req.addOption("--extractor-args", customArgs)
         }
+    }
+
+    fun formatFriendlyError(raw: String?): String {
+        val text = raw?.trim().orEmpty()
+        if (text.isBlank()) return "采集失败，请检查链接、网络或 Cookies"
+        val lower = text.lowercase(Locale.US)
+        if (
+            lower.contains("found 0 n function possibilities") ||
+            lower.contains("signature solving failed") ||
+            lower.contains("n challenge solving failed") ||
+            lower.contains("the page needs to be reloaded") ||
+            lower.contains("older than 90 days")
+        ) {
+            return "YouTube 签名解析失败（内置 yt-dlp 版本过旧）。请先点击「一键热更新 yt-dlp 内核」后重试。"
+        }
+        if (lower.contains("confirm you're not a bot") || lower.contains("confirm you\u2019re not a bot")) {
+            return "触发 YouTube 人机验证：请在「代理 / Cookies」中登录提取 Cookies 或切换 VPN 节点后重试。"
+        }
+        if (lower.contains("private video") || lower.contains("members-only") || lower.contains("sign in")) {
+            return "该视频需要登录或会员权限：请在「代理 / Cookies」中内置登录 YouTube 提取 Cookies。"
+        }
+        val errLines = text.lines()
+            .map { it.trim() }
+            .filter { it.startsWith("ERROR:", ignoreCase = true) }
+        val concise = if (errLines.isNotEmpty()) {
+            errLines.joinToString("；") { it.removePrefix("ERROR:").trim() }
+        } else {
+            text.lines().lastOrNull { it.isNotBlank() } ?: text
+        }
+        return if (concise.length > 180) "${concise.take(180)}…" else concise
     }
 
     fun probeUrl(
@@ -154,52 +189,70 @@ object CrawlerEngine {
 
         val officialUrl = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp"
         val cleanMirror = mirrorPrefix?.trim().orEmpty()
-        val downloadUrl = if (cleanMirror.isNotBlank()) {
-            "${cleanMirror.trimEnd('/')}/$officialUrl"
+        val candidates = if (cleanMirror.isNotBlank()) {
+            listOf("${cleanMirror.trimEnd('/')}/$officialUrl", officialUrl)
         } else {
-            officialUrl
+            listOf(officialUrl)
         }
-        onLog?.invoke("正在拉取最新 yt-dlp 内核：$downloadUrl")
 
         val proxy = LocalMediaHelpers.parseProxy(proxyUrl)
         val tmpFile = File(targetFile.parentFile, "yt-dlp.update.tmp")
-        var conn: HttpURLConnection? = null
-        try {
-            conn = (URL(downloadUrl).openConnection(proxy) as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 20000
-                readTimeout = 60000
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "HoneyStarlight-Android/0.2.0")
-            }
-            val code = conn.responseCode
-            if (code !in 200..299) {
-                throw IllegalStateException("下载 yt-dlp 失败 (HTTP $code)")
-            }
-            var totalBytes = 0L
-            conn.inputStream.use { input ->
-                FileOutputStream(tmpFile).use { output ->
-                    val buf = ByteArray(32 * 1024)
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n <= 0) break
-                        output.write(buf, 0, n)
-                        totalBytes += n
-                    }
-                    output.flush()
-                }
-            }
-            if (totalBytes < 1_000_000L) {
-                throw IllegalStateException("下载的文件体积异常（${totalBytes} bytes），可能被镜像页拦截")
-            }
-            val head = ByteArray(4)
-            tmpFile.inputStream().use { it.read(head) }
-            val isScriptOrZip = (head[0] == '#'.code.toByte() && head[1] == '!'.code.toByte()) ||
-                (head[0] == 'P'.code.toByte() && head[1] == 'K'.code.toByte())
-            if (!isScriptOrZip) {
-                throw IllegalStateException("下载内容不是有效的 yt-dlp 可执行包（可能返回了 HTML）")
-            }
+        var lastErr: Exception? = null
+        var totalBytes = 0L
 
+        for (downloadUrl in candidates) {
+            var conn: HttpURLConnection? = null
+            try {
+                onLog?.invoke("正在拉取最新 yt-dlp 内核：$downloadUrl")
+                conn = (URL(downloadUrl).openConnection(proxy) as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 20000
+                    readTimeout = 60000
+                    instanceFollowRedirects = true
+                    setRequestProperty("User-Agent", "HoneyStarlight-Android/0.2.0")
+                }
+                val code = conn.responseCode
+                if (code !in 200..299) {
+                    throw IllegalStateException("HTTP $code")
+                }
+                totalBytes = 0L
+                conn.inputStream.use { input ->
+                    FileOutputStream(tmpFile).use { output ->
+                        val buf = ByteArray(32 * 1024)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n <= 0) break
+                            output.write(buf, 0, n)
+                            totalBytes += n
+                        }
+                        output.flush()
+                    }
+                }
+                if (totalBytes < 1_000_000L) {
+                    throw IllegalStateException("文件体积异常（${totalBytes} bytes）")
+                }
+                val head = ByteArray(4)
+                tmpFile.inputStream().use { it.read(head) }
+                val isScriptOrZip = (head[0] == '#'.code.toByte() && head[1] == '!'.code.toByte()) ||
+                    (head[0] == 'P'.code.toByte() && head[1] == 'K'.code.toByte())
+                if (!isScriptOrZip) {
+                    throw IllegalStateException("返回内容不是有效的 yt-dlp 包")
+                }
+                lastErr = null
+                break
+            } catch (e: Exception) {
+                lastErr = e
+                runCatching { if (tmpFile.exists()) tmpFile.delete() }
+            } finally {
+                conn?.disconnect()
+            }
+        }
+
+        if (lastErr != null) {
+            throw IllegalStateException("拉取最新 yt-dlp 失败：${lastErr.message}")
+        }
+
+        try {
             if (targetFile.exists()) targetFile.delete()
             if (!tmpFile.renameTo(targetFile)) {
                 tmpFile.copyTo(targetFile, overwrite = true)
@@ -208,10 +261,14 @@ object CrawlerEngine {
             targetFile.setReadable(true, false)
             targetFile.setExecutable(true, false)
 
-            // Verify real version by running --version via YoutubeDL
             val verReq = YoutubeDLRequest(emptyList()).addOption("--version")
             val verRes = runCatching { YoutubeDL.getInstance().execute(verReq).out.trim() }.getOrNull()
             val version = verRes?.takeIf { it.isNotBlank() } ?: getYtDlpVersion(context)
+            context.applicationContext
+                .getSharedPreferences("hs_crawler_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .putString("ytdlp_version", version)
+                .apply()
             onLog?.invoke("yt-dlp 内核已更新至 $version")
             return JSONObject()
                 .put("ok", true)
@@ -220,8 +277,6 @@ object CrawlerEngine {
         } catch (e: Exception) {
             runCatching { if (tmpFile.exists()) tmpFile.delete() }
             throw e
-        } finally {
-            conn?.disconnect()
         }
     }
 

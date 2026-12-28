@@ -152,8 +152,9 @@ class MobileCrawlerService : Service() {
                     error = null
                 )
             } else {
-                val msg = e.message ?: "采集过程中发生未知错误"
-                appendLog("任务失败: $msg")
+                val rawMsg = e.message ?: "采集过程中发生未知错误"
+                appendLog("任务失败: $rawMsg")
+                val friendly = CrawlerEngine.formatFriendlyError(rawMsg)
                 updateState(
                     active = false,
                     taskId = job.taskId,
@@ -163,7 +164,7 @@ class MobileCrawlerService : Service() {
                     detail = "采集失败",
                     currentIndex = statusCurrentIndex,
                     totalItems = statusTotalItems,
-                    error = msg
+                    error = friendly
                 )
             }
         } finally {

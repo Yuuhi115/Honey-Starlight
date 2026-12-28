@@ -461,7 +461,7 @@ class MobileBridgePlugin(private val activity: Activity) : Plugin(activity) {
                 )
                 invoke.resolve(JSObject(res.toString()))
             } catch (e: Exception) {
-                invoke.reject("解析链接失败：${e.message ?: "请检查链接、代理或 Cookies"}")
+                invoke.reject(CrawlerEngine.formatFriendlyError(e.message))
             }
         }
     }

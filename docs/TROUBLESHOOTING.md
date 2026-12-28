@@ -6,6 +6,24 @@
 
 ---
 
+## BUG-018（A2.1 / 2026-12-28）：Android 端解析 YouTube 链接报 QuickJS `found 0 n function possibilities` / `The page needs to be reloaded`，且长报错撑满顶部 Toast
+
+- **影响范围**：Android 移动端 `CrawlerEngine.kt`、`MobileBridgePlugin.kt`、`MobileCrawlerService.kt`、`CrawlStudioPage.tsx`、`ToastContext.tsx`
+- **错误现象**：在小米真机使用内置 `youtubedl-android:0.18.1` 解析 YouTube 链接时报错：`Your yt-dlp version (2025.11.12) is older than 90 days! ... Error running QuickJS process (returncode: 1): found 0 n function possibilities ... ERROR: [youtube] ... The page needs to be reloaded.`；同时超长 stderr 字符串把顶部红色 Toast 撑满整个手机屏幕。
+- **根本原因**：
+  1. `youtubedl-android:0.18.1` 默认预装的 `yt-dlp 2025.11.12` 已过旧，其内嵌 EJS 挑战求解脚本与 2026 年新版 YouTube 播放器 JS 不兼容，且默认未传入 `--remote-components ejs:github` 拉取最新求解脚本；
+  2. `CrawlerEngine` 未清洗 `YoutubeDLException` 冗长警告墙，且 `ToastContext.tsx` 未限制最大高度与行数，导致整段 stderr 覆盖全屏。
+- **修复方案**（同密钥覆盖重签 `Honey-Starlight_android_v0.2.0-a2.1-arm64.apk`，零后端改动，待真机复测）：
+  - `CrawlerEngine.applyCommonRequestOptions()` 默认补充 `--no-update` 与 `--remote-components ejs:github`，允许内置 QuickJS 自动拉取最新 EJS 求解组件；
+  - `CrawlerEngine.updateYtDlpKernel()` 支持镜像失败自动回退直连 GitHub，并将更新后的 `yt-dlp` 版本号持久化到 `hs_crawler_prefs`；
+  - 新增 `CrawlerEngine.formatFriendlyError()` 清洗冗长警告并识别 EJS/人机验证/登录权限错误；`CrawlStudioPage.tsx` 第一步内嵌错误提示卡与「一键热更新 `yt-dlp` 内核」快捷按钮；
+  - `ToastContext.tsx` 限制最大高度（`max-h-32` + `line-clamp-4` + 点击即关闭），彻底杜绝 Toast 遮屏。
+- **防复发规范**：
+  1. 任何 `yt-dlp` / 外部 CLI 异常在传给前端 Toast 之前必须经过摘要清洗，且全局 Toast 必须有行数/高度上限与点击关闭能力；
+  2. 集成 `youtubedl-android` 时始终携带 `--remote-components ejs:github`，并在解析遇旧内核报错时直接在报错卡片中提供「一键热更新 `yt-dlp`」入口。
+
+---
+
 ## BUG-017（A1 / 2026-12-25）：Android `v0.1.0` 播放任意歌曲后精准 30 秒闪退（`ForegroundServiceDidNotStartInTimeException`）
 
 - **影响范围**：Android 移动端 `frontend/apps/mobile/tauri-plugin-mobile-bridge/android/src/main/java/com/honeystarlight/mobilebridge/MobileAudioService.kt`、`MobileBridgePlugin.kt`、`src-tauri/src/lib.rs`、`src/state/PlayerContext.tsx`
