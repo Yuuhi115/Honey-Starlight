@@ -1,5 +1,5 @@
 import React from "react";
-import { formatDuration, type TrackSummary } from "@honey-starlight/shared";
+import { formatDuration, isLocalTrack, type TrackSummary } from "@honey-starlight/shared";
 import { CheckCircle2, MoreHorizontal, Music2 } from "lucide-react";
 import { useAuth } from "../state/AuthContext";
 import { usePlayer } from "../state/PlayerContext";
@@ -75,13 +75,17 @@ export const TrackListItem: React.FC<TrackListItemProps> = ({
             >
               {track.title}
             </p>
-            {cached && (
+            {isLocalTrack(track) ? (
+              <span className="shrink-0 rounded-md bg-[var(--accent-honey-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent-honey)]">
+                本机
+              </span>
+            ) : cached ? (
               <CheckCircle2
                 size={13}
                 className="shrink-0 text-[var(--status-success)]"
                 aria-label="已离线缓存"
               />
-            )}
+            ) : null}
           </div>
           <p className="mt-0.5 truncate text-xs text-[var(--text-secondary)]">
             {track.original_artist

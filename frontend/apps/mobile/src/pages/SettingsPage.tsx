@@ -24,7 +24,7 @@ interface SettingsPageProps {
   onBack: () => void;
 }
 
-const APP_VERSION = "v0.1.0 (Android A1)";
+const APP_VERSION = "v0.2.0-a2.1 (Android A2.1)";
 
 export const SettingsPage: React.FC<SettingsPageProps> = ({ onBack }) => {
   const { api, user, serverUrl, setServerUrl, resetServerUrl, syncBootstrapServerUrl, logout } = useAuth();

@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { formatDuration, type TrackSummary } from "@honey-starlight/shared";
+import { formatDuration, isLocalTrack, type TrackSummary } from "@honey-starlight/shared";
 import {
   CheckCircle2,
   ChevronDown,
@@ -65,7 +65,8 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
   const coverUrl = api.resolveAssetUrl(currentTrack.cover_full_url || currentTrack.cover_thumb_url);
   const displayTime = draggingTime !== null ? draggingTime : currentTime;
   const maxDur = Math.max(duration, currentTrack.duration_sec || 1);
-  const cached = cachedTrackIds.has(currentTrack.id);
+  const local = isLocalTrack(currentTrack);
+  const cached = local || cachedTrackIds.has(currentTrack.id);
 
   const cycleSpeed = () => {
     const idx = SPEEDS.indexOf(speed);
@@ -276,23 +277,27 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
           >
             <Sparkles size={16} /> 歌词
           </button>
-          <button
-            type="button"
-            onClick={() => onOpenComments(currentTrack)}
-            className="flex min-h-[44px] items-center gap-1.5 px-3"
-          >
-            <MessageSquare size={16} /> 评论
-          </button>
-          <button
-            type="button"
-            onClick={() => void manualCacheTrack(currentTrack)}
-            className={`flex min-h-[44px] items-center gap-1.5 px-3 ${
-              cached ? "text-[var(--status-success)]" : ""
-            }`}
-          >
-            {cached ? <CheckCircle2 size={16} /> : <Download size={16} />}
-            {cached ? "已缓存" : "缓存"}
-          </button>
+          {!local && (
+            <>
+              <button
+                type="button"
+                onClick={() => onOpenComments(currentTrack)}
+                className="flex min-h-[44px] items-center gap-1.5 px-3"
+              >
+                <MessageSquare size={16} /> 评论
+              </button>
+              <button
+                type="button"
+                onClick={() => void manualCacheTrack(currentTrack)}
+                className={`flex min-h-[44px] items-center gap-1.5 px-3 ${
+                  cached ? "text-[var(--status-success)]" : ""
+                }`}
+              >
+                {cached ? <CheckCircle2 size={16} /> : <Download size={16} />}
+                {cached ? "已缓存" : "缓存"}
+              </button>
+            </>
+          )}
           <button
             type="button"
             onClick={onOpenQueue}

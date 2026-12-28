@@ -1,18 +1,18 @@
 # 项目断点状态（SESSION_STATE）
 
-- **最后更新**：2026-12-28 21:12
-- **当前阶段**：`Android 用户端 A1（v0.1.0）真机验收通过（含 BUG-016 / BUG-017 复测通过），下一步推进 Android A2（v0.2.0）`（PC 双端 `v0.5.1` 已实测通过并**暂停冻结**）
-- **当前状态**：`阿里云 M5 后端（Alembic head = 0006）在线稳定运行，A1/A2 零后端改动；Android A1 正式签名包 release\android\v0.1.0\Honey-Starlight_android_v0.1.0-arm64.apk（18.08 MB，v2/v3 验签通过）已真机验收通过，准备启动 A2（v0.2.0）开发`
+- **最后更新**：2026-12-28 21:11
+- **当前阶段**：`Android A2.1（v0.2.0-a2.1）开发、编译签名与归档已完成（内置 youtubedl-android 采集切片 + WebView Cookies + 本地曲库/导出 + 混合歌单），待真机验收通过后继续推进 A2.2（歌词工作室 + BYOK AI）合并发布正式 v0.2.0`（PC 双端 `v0.5.1` 已实测通过并**暂停冻结**）
+- **当前状态**：`阿里云 M5 后端（Alembic head = 0006）在线稳定运行，A1/A2 零后端改动；Android A2.1 正式签名预览包 release\android\v0.2.0-a2.1\Honey-Starlight_android_v0.2.0-a2.1-arm64.apk（62.32 MB，v2/v3 验签通过，同密钥覆盖升级）已归档就绪，交付报告 docs/tasks/a2.1-delivery-report.md 已落盘`
 
 ## 1. 关键入口索引（防幻觉精准定位，勿盲扫全仓）
-- 设计文档：[PRD.md](file:///e:/hachi%20player/docs/PRD.md)、[UI_SPEC.md](file:///e:/hachi%20player/docs/UI_SPEC.md)（已升级至 `v1.7`，锁定 Android A1–A3 规划与移动端交互规范）、[ANDROID_ARCHITECTURE.md](file:///e:/hachi%20player/docs/ANDROID_ARCHITECTURE.md)（新建 `v1.0`，锁定 Tauri 2 Android + Kotlin 三插件架构与小米澎湃 OS 1 / MIUI 14 适配）、[API_CONTRACT.md](file:///e:/hachi%20player/docs/API_CONTRACT.md)（`v1.6`，后端零改动直接复用）
+- 设计文档：[PRD.md](file:///e:/hachi%20player/docs/PRD.md)、[UI_SPEC.md](file:///e:/hachi%20player/docs/UI_SPEC.md)（已升级至 `v1.7`，锁定 Android A1–A3 规划与移动端交互规范）、[ANDROID_ARCHITECTURE.md](file:///e:/hachi%20player/docs/ANDROID_ARCHITECTURE.md)（已升级至 `v1.1`，锁定 A2.1 / A2.2 分阶段方案与 6 项核心架构决策）、[API_CONTRACT.md](file:///e:/hachi%20player/docs/API_CONTRACT.md)（`v1.6`，后端零改动直接复用）
 - 问题排查档案：[TROUBLESHOOTING.md](file:///e:/hachi%20player/docs/TROUBLESHOOTING.md)（持续归档 `BUG-001`~`BUG-017` 及后续全部报错、根因与防复发规范）
 - 全版本交付档案：`docs/tasks/`（**强制归档规范**：无论后端走 CLI、走 MCP 或纯前端/Rust/Kotlin 改动，每个版本交付完均必须产出统一口径的 `docs/tasks/<阶段>-delivery-report.md`；已完整归档 `m1` ~ `m5.1` 共 12 份全量交付报告，后续新增 `a1` ~ `a3` 交付报告）
 - 前端 Monorepo（Gemini 负责）：
   - 共享层：`frontend/packages/shared/`（严格遵循**只增不改 Additive-Only**，含 `ApiClient`、`types/local.ts`、`types/byok.ts`、`ByokLyricsModal.tsx`、`RangeReanchorModal.tsx`、`utils/lyrics.ts` 4 级容错三轨 JSON 解析与区间重锚定）
   - PC 用户端桌面 App（`v0.5.1`，**已验收并暂停冻结，不动代码**）：`frontend/apps/player/`
   - PC 管理员端桌面 App（`v0.5.1`，**已验收并暂停冻结，不动代码**）：`frontend/apps/admin/`
-  - Android 用户端 App（`v0.1.0` A1 已真机验收通过，准备推进 A2 `v0.2.0`，独立子包）：`frontend/apps/mobile/`（Tauri v2 Android + React 18 + Tailwind + Kotlin Media3 插件 `tauri-plugin-mobile-bridge`，仅构建 `arm64-v8a`，默认亮色蜂蜜米白主题与隐式后端地址）
+  - Android 用户端 App（A1 `v0.1.0` 已验收，A2.1 `v0.2.0-a2.1` 已打包待真机验收，独立子包）：`frontend/apps/mobile/`（Tauri v2 Android + React 18 + Tailwind + Kotlin Media3 & `youtubedl-android:0.18.1` 插件 `tauri-plugin-mobile-bridge`，仅构建 `arm64-v8a`）
 - 本机正式打包产物（`release/`，已 `.gitignore`；**强制归档规范**）：
   - Windows 桌面端：`release\vX.Y.Z\`（最新为 `release\v0.5.1\`：`Honey & Starlight_v0.5.1.exe`、`Honey & Starlight_v0.5.1_Setup.exe`、`Honey & Starlight Studio_v0.5.1.exe`；历史 `v0.1.0` ~ `v0.5.0`）
   - Android 移动端（独立版本号从 `v0.1.0` 起算）：`release\android\vX.Y.Z\Honey-Starlight_android_vX.Y.Z-arm64.apk`（A1 对应 `release\android\v0.1.0\`）
@@ -55,7 +55,12 @@
   - 全工作区 `npm run typecheck`（4 包）、`npm run build:mobile`、Rust `aarch64-linux-android` release、`Gradle 8.13 + AGP 8.13.0` `assembleArm64Release` + `lintVital` 全部 0 错误；
   - 产出 `release\android\v0.1.0\Honey-Starlight_android_v0.1.0-arm64.apk`（`18.08 MB`，v2/v3 验签通过，`arm64-v8a` 单架构，`usesCleartextTraffic=true`，已含 `BUG-016` 与 `BUG-017` 修复），落盘 `docs/tasks/a1-delivery-report.md`。
 - [x] **Android A1（`v0.1.0`）真机验收通过**：用户已在真机完成安装与全流程实测（`BUG-016` 参数错配与 `BUG-017` 起播 30 秒闪退均已复测通过）。
-- [ ] **待启动 Android A2（`v0.2.0`）**：集成 Kotlin `youtubedl-android`（`yt-dlp` + `ffmpeg`）前台采集切片服务、手机纯本地曲库 + 混合歌单、移动端歌词工作室（网易云/LRCLIB/LRC/BYOK AI 三段流式生成 + 全屏触屏 Tap-to-Sync 打点台 + 区间重锚定）。
+- [x] **Android A2.1（`v0.2.0-a2.1`）全栈开发、编译签名与归档完成（Gemini，零后端改动、PC 零回归）**：
+  - 集成 Maven Central `youtubedl-android:0.18.1`（`library` + `ffmpeg`，内置 Python + `yt-dlp` + `ffmpeg` + `QuickJS`），实现懒加载初始化、独立 `dataSync` 前台服务（通知栏进度条/一键取消 + WakeLock/WifiLock + 临时文件自动清扫）；
+  - 实现 3 步引导式采集与歌回智能双策略切片向导、内置 WebView 一键提取 YouTube Cookies + SAF/粘贴兜底、代理分流（默认跟随 VPN）与 GitHub 镜像 `yt-dlp` 内核热更新；
+  - 实现手机纯本地曲库（SAF 导入复制到私有目录 + 元数据/封面编辑 + 导出至系统 `Music/HoneyStarlight`）与云端+本机混合歌单；
+  - 产出 `release\android\v0.2.0-a2.1\Honey-Starlight_android_v0.2.0-a2.1-arm64.apk`（`62.32 MB`，`versionCode=2000`，v2/v3 同密钥验签通过），落盘 `docs/tasks/a2.1-delivery-report.md`。
+- [ ] **待用户真机验收 A2.1（`v0.2.0-a2.1`）**：在小米真机覆盖安装实测采集、歌回切片、WebView Cookies、代理热更新与本地曲库/混合歌单，通过后推进 **A2.2（手机歌词工作室 + BYOK AI 前台流式生成 + 全屏触屏打点台）** 合并交付正式 `v0.2.0`。
 
 ## 4. 下一步唯一优先动作（Next Action）
-1. 等待用户确认后启动 **Android A2（`v0.2.0`）** 开发（如需先将本地未推送的 3 个 A1 修复提交推送至 `origin/master` 或发布 Android `v0.1.0` Release，可先完成再进 A2）。
+1. 等待用户真机覆盖安装 `release\android\v0.2.0-a2.1\Honey-Starlight_android_v0.2.0-a2.1-arm64.apk` 并反馈实测结果；如有真机问题优先修复，验证通过后立即启动 **Android A2.2（歌词工作室 + BYOK AI）** 合拢正式 `v0.2.0`。

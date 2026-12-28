@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { findActiveLyricIndex, type TrackLyricsResponse } from "@honey-starlight/shared";
+import { findActiveLyricIndex, LOCAL_TRACK_PREFIX, type TrackLyricsResponse } from "@honey-starlight/shared";
 import { Minus, Plus, RotateCcw } from "lucide-react";
 import { useAuth } from "../state/AuthContext";
 import { useSettings, type LyricFontSize } from "../state/SettingsContext";
@@ -30,10 +30,19 @@ export const MobileLyricsView: React.FC<MobileLyricsViewProps> = ({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const lineRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
+  const isLocal = trackId.startsWith(LOCAL_TRACK_PREFIX);
+
   useEffect(() => {
     let alive = true;
-    setLoading(true);
     setLocalOffsetMs(0);
+    if (isLocal) {
+      setLyrics(null);
+      setLoading(false);
+      return () => {
+        alive = false;
+      };
+    }
+    setLoading(true);
     void api
       .get<TrackLyricsResponse>(`/api/v1/tracks/${trackId}/lyrics`)
       .then((res) => {
@@ -48,7 +57,7 @@ export const MobileLyricsView: React.FC<MobileLyricsViewProps> = ({
     return () => {
       alive = false;
     };
-  }, [api, trackId]);
+  }, [api, isLocal, trackId]);
 
   const effectiveMs = Math.round(currentTimeSec * 1000) + (lyrics?.offset_ms ?? 0) + localOffsetMs;
 
@@ -80,9 +89,13 @@ export const MobileLyricsView: React.FC<MobileLyricsViewProps> = ({
   if (!lyrics || !lyrics.has_lyrics || lyrics.lines.length === 0) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
-        <p className="text-sm font-medium text-[var(--text-primary)]">暂无同步歌词</p>
+        <p className="text-sm font-medium text-[var(--text-primary)]">
+          {isLocal ? "本机曲目暂未配词" : "暂无同步歌词"}
+        </p>
         <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">
-          管理员在 Studio 配词后将自动同步到这里；沉浸聆听 HACHI 的声音吧 ♪
+          {isLocal
+            ? "手机歌词工作室与 BYOK AI 配词将在 A2.2 接入，敬请期待 ♪"
+            : "管理员在 Studio 配词后将自动同步到这里；沉浸聆听 HACHI 的声音吧 ♪"}
         </p>
       </div>
     );

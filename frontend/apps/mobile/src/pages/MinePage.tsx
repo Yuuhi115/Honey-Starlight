@@ -10,6 +10,7 @@ import {
   User,
 } from "lucide-react";
 import { useAuth } from "../state/AuthContext";
+import { useLocalLibrary } from "../state/LocalLibraryContext";
 import { usePlayer } from "../state/PlayerContext";
 import { useToast } from "../state/ToastContext";
 
@@ -17,14 +18,19 @@ interface MinePageProps {
   onOpenTierRankings: () => void;
   onOpenCache: () => void;
   onOpenSettings: () => void;
+  onOpenCrawlStudio: () => void;
+  onOpenLocalLibrary: () => void;
 }
 
 export const MinePage: React.FC<MinePageProps> = ({
   onOpenTierRankings,
   onOpenCache,
   onOpenSettings,
+  onOpenCrawlStudio,
+  onOpenLocalLibrary,
 }) => {
   const { user } = useAuth();
+  const { localTracks } = useLocalLibrary();
   const { cachedTrackIds, recentTracks } = usePlayer();
   const { notify } = useToast();
 
@@ -46,17 +52,31 @@ export const MinePage: React.FC<MinePageProps> = ({
       </div>
 
       {/* Quick Counters */}
-      <div className="grid grid-cols-2 gap-3">
-        <div className="hs-glass rounded-2xl p-3.5">
-          <p className="text-xs text-[var(--text-secondary)]">本机离线缓存</p>
-          <p className="tabular-nums mt-1 text-xl font-bold text-[var(--accent-honey)]">
-            {cachedTrackIds.size} <span className="text-xs font-normal text-[var(--text-secondary)]">首</span>
+      <div className="grid grid-cols-3 gap-2.5">
+        <button
+          type="button"
+          onClick={onOpenLocalLibrary}
+          className="hs-glass rounded-2xl p-3 text-left"
+        >
+          <p className="text-[11px] text-[var(--text-secondary)]">本机曲库</p>
+          <p className="tabular-nums mt-1 text-lg font-bold text-[var(--accent-honey)]">
+            {localTracks.length} <span className="text-[11px] font-normal text-[var(--text-secondary)]">首</span>
           </p>
-        </div>
-        <div className="hs-glass rounded-2xl p-3.5">
-          <p className="text-xs text-[var(--text-secondary)]">最近听过</p>
-          <p className="tabular-nums mt-1 text-xl font-bold text-[var(--text-primary)]">
-            {recentTracks.length} <span className="text-xs font-normal text-[var(--text-secondary)]">首</span>
+        </button>
+        <button
+          type="button"
+          onClick={onOpenCache}
+          className="hs-glass rounded-2xl p-3 text-left"
+        >
+          <p className="text-[11px] text-[var(--text-secondary)]">离线缓存</p>
+          <p className="tabular-nums mt-1 text-lg font-bold text-[var(--text-primary)]">
+            {cachedTrackIds.size} <span className="text-[11px] font-normal text-[var(--text-secondary)]">首</span>
+          </p>
+        </button>
+        <div className="hs-glass rounded-2xl p-3">
+          <p className="text-[11px] text-[var(--text-secondary)]">最近听过</p>
+          <p className="tabular-nums mt-1 text-lg font-bold text-[var(--text-primary)]">
+            {recentTracks.length} <span className="text-[11px] font-normal text-[var(--text-secondary)]">首</span>
           </p>
         </div>
       </div>
@@ -86,25 +106,25 @@ export const MinePage: React.FC<MinePageProps> = ({
         </div>
       </section>
 
-      {/* A2 / A3 Upcoming Mobile Studio Preview */}
+      {/* Mobile Studio Section */}
       <section className="space-y-2">
         <h2 className="px-1 text-xs font-semibold text-[var(--text-secondary)]">
-          移动端工作室（下一阶段 A2 / A3 接入）
+          移动端工作室
         </h2>
         <div className="space-y-2">
           <MenuRow
             icon={<Scissors size={20} />}
             title="YouTube 歌曲爬取 & 歌回批量切片"
-            desc="阶段 A2 接入：内置免 Python 内核与 3 步向导"
-            badge="A2"
-            onClick={() => notify("歌曲爬取与歌回切片将在 A2（v0.2.0）正式上线", "info")}
+            desc="内置免 Python 内核、WebView 登录 Cookies 与 3 步向导"
+            badge="已上线"
+            onClick={onOpenCrawlStudio}
           />
           <MenuRow
             icon={<Sparkles size={20} />}
             title="手机歌词工作室 & BYOK AI 打点台"
-            desc="阶段 A2 接入：三轨流式生成与全屏拇指打点"
-            badge="A2"
-            onClick={() => notify("歌词工作室与 BYOK AI 将在 A2（v0.2.0）正式上线", "info")}
+            desc="阶段 A2.2 接入：三轨流式生成与全屏拇指打点"
+            badge="A2.2"
+            onClick={() => notify("歌词工作室与 BYOK AI 将在 A2.2 合入正式 v0.2.0", "info")}
           />
           <MenuRow
             icon={<Download size={20} />}

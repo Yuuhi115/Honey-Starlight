@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import type { PlayTicketResponse, TrackSummary } from "@honey-starlight/shared";
+import { isLocalTrack, type PlayTicketResponse, type TrackSummary } from "@honey-starlight/shared";
 import {
   downloadCachedAudio,
   getCachedAudioPath,
@@ -19,6 +19,7 @@ import {
   type MobileQueueTrackPayload,
 } from "../lib/mobileBridge";
 import { useAuth } from "./AuthContext";
+import { useLocalLibrary } from "./LocalLibraryContext";
 import { useSettings } from "./SettingsContext";
 import { useToast } from "./ToastContext";
 
@@ -70,6 +71,7 @@ function loadRecent(): TrackSummary[] {
 
 export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { api, isOffline } = useAuth();
+  const { toggleLocalFavorite } = useLocalLibrary();
   const { settings } = useSettings();
   const { notify } = useToast();
 
@@ -122,6 +124,18 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       track: TrackSummary,
       streamUrlOverride: string | null = null
     ): Promise<MobileQueueTrackPayload> => {
+      if (isLocalTrack(track)) {
+        return {
+          trackId: track.id,
+          title: track.title,
+          artist: track.original_artist ? `${track.artist} · 原唱 ${track.original_artist}` : track.artist,
+          album: track.album_title || "本机曲库",
+          coverUrl: track.local_cover_path ? `file://${track.local_cover_path}` : null,
+          localPath: track.local_audio_path ?? null,
+          streamUrl: null,
+          durationSec: track.duration_sec || 0,
+        };
+      }
       const localPath = await getCachedAudioPath(track.id);
       return {
         trackId: track.id,
@@ -226,9 +240,10 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       pushRecent(track);
 
       try {
-        const cachedPath = await getCachedAudioPath(track.id);
+        const local = isLocalTrack(track);
+        const cachedPath = local ? track.local_audio_path ?? null : await getCachedAudioPath(track.id);
         let streamUrl: string | null = null;
-        if (!cachedPath) {
+        if (!local && !cachedPath) {
           if (isOffline) {
             throw new Error("当前离线且该曲目未缓存，无法播放");
           }
@@ -256,7 +271,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           setIsPlaying(true);
         }
 
-        if (!cachedPath && streamUrl && settings.cachePolicy === "auto") {
+        if (!local && !cachedPath && streamUrl && settings.cachePolicy === "auto") {
           void cacheTrackInBackground(track, streamUrl, true);
         }
       } catch (err) {
@@ -420,6 +435,13 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const toggleFavorite = useCallback(
     async (track: TrackSummary): Promise<boolean> => {
+      if (isLocalTrack(track)) {
+        const nextFav = await toggleLocalFavorite(track.id);
+        const patch = (t: TrackSummary) => (t.id === track.id ? { ...t, is_favorited: nextFav } : t);
+        setQueue((prev) => prev.map(patch));
+        setCurrentTrack((prev) => (prev ? patch(prev) : prev));
+        return nextFav;
+      }
       try {
         if (track.is_favorited) {
           await api.delete(`/api/v1/favorites/${track.id}`);
@@ -441,7 +463,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return track.is_favorited;
       }
     },
-    [api, notify]
+    [api, notify, toggleLocalFavorite]
   );
 
   return (

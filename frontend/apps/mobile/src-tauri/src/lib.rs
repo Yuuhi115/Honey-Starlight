@@ -1,3 +1,5 @@
+mod local_store;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::fs;
@@ -351,6 +353,217 @@ fn mobile_get_device_info(app: AppHandle) -> Result<DeviceInfo, String> {
     app.mobile_bridge().invoke("getDeviceInfo", json!({}))
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SliceItemPayload {
+    pub title: String,
+    pub artist: String,
+    pub original_artist: Option<String>,
+    pub album_title: Option<String>,
+    pub start_sec: f64,
+    pub end_sec: f64,
+}
+
+#[tauri::command]
+fn crawler_get_engine_info(app: AppHandle) -> Result<Value, String> {
+    app.mobile_bridge().invoke("crawlerGetEngineInfo", json!({}))
+}
+
+#[tauri::command]
+async fn crawler_probe_url(
+    app: AppHandle,
+    url: String,
+    proxy_url: Option<String>,
+    use_cookies: bool,
+    extractor_args: Option<String>,
+) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.mobile_bridge().invoke(
+            "crawlerProbeUrl",
+            json!({
+                "url": url,
+                "proxyUrl": proxy_url,
+                "useCookies": use_cookies,
+                "extractorArgs": extractor_args
+            }),
+        )
+    })
+    .await
+    .map_err(|e| format!("解析任务异常: {e}"))?
+}
+
+#[tauri::command]
+async fn crawler_test_proxy(app: AppHandle, proxy_url: Option<String>) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.mobile_bridge()
+            .invoke("crawlerTestProxy", json!({ "proxyUrl": proxy_url }))
+    })
+    .await
+    .map_err(|e| format!("代理测速任务异常: {e}"))?
+}
+
+#[tauri::command]
+async fn crawler_update_yt_dlp(
+    app: AppHandle,
+    proxy_url: Option<String>,
+    mirror_prefix: Option<String>,
+) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.mobile_bridge().invoke(
+            "crawlerUpdateYtDlp",
+            json!({
+                "proxyUrl": proxy_url,
+                "mirrorPrefix": mirror_prefix
+            }),
+        )
+    })
+    .await
+    .map_err(|e| format!("更新内核任务异常: {e}"))?
+}
+
+#[tauri::command]
+fn crawler_start_single(
+    app: AppHandle,
+    url: String,
+    quality_mode: String,
+    title: String,
+    artist: String,
+    original_artist: Option<String>,
+    album_title: Option<String>,
+    proxy_url: Option<String>,
+    use_cookies: bool,
+    extractor_args: Option<String>,
+) -> Result<Value, String> {
+    app.mobile_bridge().invoke(
+        "crawlerStartSingle",
+        json!({
+            "url": url,
+            "qualityMode": quality_mode,
+            "title": title,
+            "artist": artist,
+            "originalArtist": original_artist,
+            "albumTitle": album_title,
+            "proxyUrl": proxy_url,
+            "useCookies": use_cookies,
+            "extractorArgs": extractor_args
+        }),
+    )
+}
+
+#[tauri::command]
+fn crawler_start_slice(
+    app: AppHandle,
+    url: String,
+    quality_mode: String,
+    strategy: String,
+    slices: Vec<SliceItemPayload>,
+    proxy_url: Option<String>,
+    use_cookies: bool,
+    extractor_args: Option<String>,
+) -> Result<Value, String> {
+    app.mobile_bridge().invoke(
+        "crawlerStartSlice",
+        json!({
+            "url": url,
+            "qualityMode": quality_mode,
+            "strategy": strategy,
+            "slices": slices,
+            "proxyUrl": proxy_url,
+            "useCookies": use_cookies,
+            "extractorArgs": extractor_args
+        }),
+    )
+}
+
+#[tauri::command]
+fn crawler_get_status(app: AppHandle) -> Result<Value, String> {
+    app.mobile_bridge().invoke("crawlerGetStatus", json!({}))
+}
+
+#[tauri::command]
+fn crawler_cancel(app: AppHandle) -> Result<Value, String> {
+    app.mobile_bridge().invoke("crawlerCancel", json!({}))
+}
+
+#[tauri::command]
+fn crawler_reset(app: AppHandle) -> Result<Value, String> {
+    app.mobile_bridge().invoke("crawlerReset", json!({}))
+}
+
+#[tauri::command]
+fn cookies_get_status(app: AppHandle) -> Result<Value, String> {
+    app.mobile_bridge().invoke("cookiesGetStatus", json!({}))
+}
+
+#[tauri::command]
+fn cookies_save_text(app: AppHandle, raw_text: String) -> Result<Value, String> {
+    app.mobile_bridge()
+        .invoke("cookiesSaveText", json!({ "rawText": raw_text }))
+}
+
+#[tauri::command]
+fn cookies_clear(app: AppHandle) -> Result<Value, String> {
+    app.mobile_bridge().invoke("cookiesClear", json!({}))
+}
+
+#[tauri::command]
+async fn cookies_open_webview_login(app: AppHandle) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.mobile_bridge()
+            .invoke("cookiesOpenWebViewLogin", json!({}))
+    })
+    .await
+    .map_err(|e| format!("打开 YouTube 登录页异常: {e}"))?
+}
+
+#[tauri::command]
+async fn cookies_pick_file(app: AppHandle) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.mobile_bridge().invoke("cookiesPickFile", json!({}))
+    })
+    .await
+    .map_err(|e| format!("选择 Cookies 文件异常: {e}"))?
+}
+
+#[tauri::command]
+async fn local_pick_audio_files(app: AppHandle) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.mobile_bridge()
+            .invoke("localPickAudioFiles", json!({}))
+    })
+    .await
+    .map_err(|e| format!("选择本地音频异常: {e}"))?
+}
+
+#[tauri::command]
+async fn local_pick_cover_image(app: AppHandle) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.mobile_bridge()
+            .invoke("localPickCoverImage", json!({}))
+    })
+    .await
+    .map_err(|e| format!("选择封面图片异常: {e}"))?
+}
+
+#[tauri::command]
+async fn local_export_to_music(
+    app: AppHandle,
+    audio_path: String,
+    title: String,
+) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.mobile_bridge().invoke(
+            "localExportToMusic",
+            json!({
+                "audioPath": audio_path,
+                "title": title
+            }),
+        )
+    })
+    .await
+    .map_err(|e| format!("导出音频异常: {e}"))?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -380,6 +593,30 @@ pub fn run() {
             mobile_open_battery_settings,
             mobile_open_autostart_settings,
             mobile_get_device_info,
+            local_store::local_list_tracks,
+            local_store::local_upsert_tracks,
+            local_store::local_update_track_meta,
+            local_store::local_delete_track,
+            local_store::local_get_storage_stats,
+            local_store::hybrid_get_state,
+            local_store::hybrid_save_state,
+            crawler_get_engine_info,
+            crawler_probe_url,
+            crawler_test_proxy,
+            crawler_update_yt_dlp,
+            crawler_start_single,
+            crawler_start_slice,
+            crawler_get_status,
+            crawler_cancel,
+            crawler_reset,
+            cookies_get_status,
+            cookies_save_text,
+            cookies_clear,
+            cookies_open_webview_login,
+            cookies_pick_file,
+            local_pick_audio_files,
+            local_pick_cover_image,
+            local_export_to_music,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Honey & Starlight Mobile");

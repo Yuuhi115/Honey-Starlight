@@ -1,6 +1,6 @@
 # Honey & Starlight — Android 用户端技术架构文档（ANDROID_ARCHITECTURE）
 
-- **文档版本**：v1.0（对应 Android 阶段规划 `A1 / A2 / A3`，独立版本号 `v0.1.0` 起算）
+- **文档版本**：v1.1（对应 Android 阶段规划 `A1 / A2.1 / A2.2 / A3`，独立版本号 `v0.1.0` 起算）
 - **应用目录**：`frontend/apps/mobile/`（npm workspace 包名 `@honey-starlight/mobile`）
 - **技术栈**：Tauri v2 Android + React 18 + TypeScript + Tailwind CSS + Rust (`aarch64-linux-android`) + Kotlin 原生插件
 - **目标 ABI 与包体**：仅构建主流 64 位 **`arm64-v8a`**（预计 A1 约 15–25 MB，A2 集成 `youtubedl-android` 后约 60–80 MB）
@@ -44,14 +44,19 @@
   - `audio_play()` / `audio_pause()` / `audio_seek({ positionMs })` / `audio_set_speed({ speed })`
   - `audio_get_state()` + 实时事件 `mobile-audio-state` / `mobile-audio-ended` / `mobile-audio-action`（通知栏上下首指令回传前端切队列）
 
-### 2.2 插件二（A2）：`youtubedl-android` 前台采集与转码服务（`MobileCrawlerPlugin`）
-- **核心依赖**：`io.github.junkfood02.youtubedl-android:library` + `:ffmpeg`（将 Python、`yt-dlp`、`ffmpeg` 以合规 `jniLibs/*.so` 打入 APK，彻底绕过 Android 10+ SELinux `W^X` 禁止执行下载二进制的限制，**用户零 Python 门槛开箱即用**）
-- **核心能力**：
-  1. 运行在独立 **Android Foreground Service** 中，通知栏实时展示采集/切片阶段与进度条，提供一键「取消任务」按钮，锁屏/切后台不断线；
-  2. 支持 **App 内一键在线更新 `yt-dlp` 内核**（应对 YouTube 规则变动而无需重装 APK）；
-  3. 支持配置本机代理 URL 与通过 SAF 导入 `cookies.txt`；
-  4. **单曲采集**（保留原音质 / 标准 192k M4A）与 **歌回批量切片**（复用共享起止时间解析器，成品直接落盘手机本地曲库私有目录，不上传云端）；
-  5. **复用内置 `ffmpeg` 服务于 BYOK AI**：以只读方式将原音频转为临时 16kHz 单声道 64k MP3 并按智谱 25 秒上限分段，处理完毕立即清理临时目录，绝不修改用户原曲库文件。
+### 2.2 插件二（A2.1 / A2.2）：`youtubedl-android` 前台采集与转码服务（`MobileCrawlerPlugin`）
+- **核心依赖（Maven Central，无需 JitPack）**：`io.github.junkfood02.youtubedl-android:library:0.18.1` + `:ffmpeg:0.18.1`（将 Python、`yt-dlp`、`ffmpeg` 以合规 `jniLibs/arm64-v8a/*.so` 打入 APK，配合 `extractNativeLibs="true"` + `useLegacyPackaging = true` 彻底绕过 Android 10+ SELinux `W^X` 限制，**用户零 Python 门槛开箱即用**）；
+- **懒加载初始化**：绝不在 App 冷启动时初始化解压 Python/ffmpeg（避免拖慢听歌启动），仅在首次进入采集/切片或 BYOK 音频预处理时按需初始化；
+- **核心能力（已与用户确认的 6 项 A2 架构决策）**：
+  1. **前台服务防杀与断电保护**：运行在独立 Android Foreground Service（`foregroundServiceType="dataSync"`），通知栏实时展示阶段与百分比进度条并提供「取消任务」按钮；同时持 `PARTIAL_WAKE_LOCK` + `WifiLock`，锁屏/切后台不断线；App 冷启动自动清扫异常中断残留的临时大文件；
+  2. **代理分流与内核热更新**：代理默认留空（自动跟随手机系统 VPN TUN 路由）；若手动填入本地/局域网代理（如 `127.0.0.1:7890` / `10809`），**仅作用于采集与 BYOK，不影响阿里云听歌直连**；App 内一键热更新 `yt-dlp` 内核支持走用户代理与 GitHub 加速镜像前缀（默认 `https://gh-proxy.com/`）；
+  3. **手机独立 YouTube Cookies 获取（三档递进）**：内置原生 `WebView`（剥离 `; wv` 标识伪装标准 Mobile Chrome）一键登录 YouTube 并用 `CookieManager` 自动导出 Netscape `cookies.txt` 存入私有目录；同时提供 SAF 文件导入与文本粘贴作为风控兜底；无 Cookies / 带 Cookies 自动区分 `player_client` 提取策略以规避无 Node/Deno 的 EJS 限制；
+  4. **单曲采集与歌回智能双策略切片**：强制纯音频流，支持「保留原音质 / 标准 192k M4A」与自动创建本地歌单；歌回切片按曲数自动智能切换——**批量切 ≥3 首时整段下载一次纯音频再本地 `ffmpeg` 批量切片并立即清理整段临时文件**（防 429 限速），**仅切 1~2 首短片段时优先 `--download-sections` 区间直下**（省流量与空间）；
+  5. **手机纯本地曲库与混合歌单**：SAF 导入音频与封面时复制到 App 私有目录（`filesDir/local_library/`）确保播放、切片、BYOK 绝对稳定，并提供**「导出音频到系统 `Music/HoneyStarlight` 目录」**按钮；混合歌单以本机叠层无侵入兼容云端歌单；
+  6. **BYOK AI 原生前台服务保活（A2.2）**：复用内置 `ffmpeg` 做只读 16kHz 单声道 25 秒分段，分段 ASR 与 LLM 流式请求全部下沉至 Kotlin/Rust 原生前台服务执行（通知栏实时显示 AI 进度，切微信/息屏不断连、不浪费 API 额度）。
+- **分阶段交付节奏**：
+  - **A2.1（真机验证先行）**：落地 `youtubedl-android` 前台采集切片、WebView Cookies 提取、代理与 `yt-dlp` 热更新、本地曲库导入/编辑/导出与混合歌单，先行真机实测；
+  - **A2.2（正式 `v0.2.0` 合拢）**：在 A2.1 真机通过后补齐手机歌词工作室、BYOK AI 前台流式三轨生成与全屏触屏打点台（`onPointerDown` + 实时原生毫秒查询 + 屏幕常亮），合并发布正式 `v0.2.0`。
 
 ### 2.3 插件三（A3）：安卓全局悬浮歌词（`FloatingLyricsPlugin`）
 - **核心能力**：

@@ -3,12 +3,14 @@ import type { TrackCategory, TrackSummary } from "@honey-starlight/shared";
 import { Home, Library, Search, User } from "lucide-react";
 import { AuthScreen } from "./components/AuthScreen";
 import { FullscreenPlayer } from "./components/FullscreenPlayer";
+import { LocalTrackEditSheet } from "./components/LocalTrackEditSheet";
 import { MiniPlayer } from "./components/MiniPlayer";
 import { MobileCommentsSheet } from "./components/MobileCommentsSheet";
 import { QueueSheet } from "./components/QueueSheet";
 import { TrackActionSheet } from "./components/TrackActionSheet";
 import { AlbumDetailPage } from "./pages/AlbumDetailPage";
 import { CachePage } from "./pages/CachePage";
+import { CrawlStudioPage } from "./pages/CrawlStudioPage";
 import { HomePage } from "./pages/HomePage";
 import { LibraryPage, type LibrarySubTab } from "./pages/LibraryPage";
 import { MinePage } from "./pages/MinePage";
@@ -16,6 +18,7 @@ import { SearchPage } from "./pages/SearchPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { TierRankingsPage } from "./pages/TierRankingsPage";
 import { AuthProvider, useAuth } from "./state/AuthContext";
+import { LocalLibraryProvider } from "./state/LocalLibraryContext";
 import { PlayerProvider, usePlayer } from "./state/PlayerContext";
 import { RemoteThemeProvider, useRemoteTheme } from "./state/RemoteThemeContext";
 import { SettingsProvider } from "./state/SettingsContext";
@@ -27,6 +30,7 @@ type SubView =
   | { kind: "album"; albumId: string }
   | { kind: "tier" }
   | { kind: "cache" }
+  | { kind: "crawl" }
   | { kind: "settings" };
 
 const MobileShell: React.FC = () => {
@@ -41,6 +45,7 @@ const MobileShell: React.FC = () => {
   const [libraryArtist, setLibraryArtist] = useState<string | null>(null);
 
   const [actionTrack, setActionTrack] = useState<TrackSummary | null>(null);
+  const [editingLocalTrack, setEditingLocalTrack] = useState<TrackSummary | null>(null);
   const [queueOpen, setQueueOpen] = useState(false);
   const [commentTrack, setCommentTrack] = useState<TrackSummary | null>(null);
   const [tierFocusTrack, setTierFocusTrack] = useState<TrackSummary | null>(null);
@@ -63,7 +68,13 @@ const MobileShell: React.FC = () => {
     setSubView({ kind: "tier" });
   };
   const openCache = () => setSubView({ kind: "cache" });
+  const openCrawlStudio = () => setSubView({ kind: "crawl" });
   const openSettings = () => setSubView({ kind: "settings" });
+  const openLocalLibrary = () => {
+    setLibraryTab("local");
+    setSubView({ kind: "none" });
+    setTab("library");
+  };
 
   const openCategoryInLibrary = (cat: TrackCategory) => {
     setLibraryTab("tracks");
@@ -123,6 +134,11 @@ const MobileShell: React.FC = () => {
           />
         ) : subView.kind === "cache" ? (
           <CachePage onBack={() => setSubView({ kind: "none" })} />
+        ) : subView.kind === "crawl" ? (
+          <CrawlStudioPage
+            onBack={() => setSubView({ kind: "none" })}
+            onOpenLocalLibrary={openLocalLibrary}
+          />
         ) : subView.kind === "settings" ? (
           <SettingsPage onBack={() => setSubView({ kind: "none" })} />
         ) : tab === "home" ? (
@@ -147,6 +163,7 @@ const MobileShell: React.FC = () => {
             initialCategory={libraryCategory}
             initialArtist={libraryArtist}
             onOpenAlbum={openAlbum}
+            onOpenCrawlStudio={openCrawlStudio}
             onTrackMore={setActionTrack}
           />
         ) : (
@@ -154,6 +171,8 @@ const MobileShell: React.FC = () => {
             onOpenTierRankings={() => openTierRankings()}
             onOpenCache={openCache}
             onOpenSettings={openSettings}
+            onOpenCrawlStudio={openCrawlStudio}
+            onOpenLocalLibrary={openLocalLibrary}
           />
         )}
       </main>
@@ -203,6 +222,12 @@ const MobileShell: React.FC = () => {
         onOpenAlbum={openAlbum}
         onOpenComments={(track) => setCommentTrack(track)}
         onOpenTierRank={(track) => openTierRankings(track)}
+        onEditLocalTrack={(track) => setEditingLocalTrack(track)}
+      />
+
+      <LocalTrackEditSheet
+        track={editingLocalTrack}
+        onClose={() => setEditingLocalTrack(null)}
       />
 
       <QueueSheet open={queueOpen} onClose={() => setQueueOpen(false)} />
@@ -223,9 +248,11 @@ export const App: React.FC = () => (
     <SettingsProvider>
       <AuthProvider>
         <RemoteThemeProvider>
-          <PlayerProvider>
-            <MobileShell />
-          </PlayerProvider>
+          <LocalLibraryProvider>
+            <PlayerProvider>
+              <MobileShell />
+            </PlayerProvider>
+          </LocalLibraryProvider>
         </RemoteThemeProvider>
       </AuthProvider>
     </SettingsProvider>
