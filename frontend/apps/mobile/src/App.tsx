@@ -10,6 +10,7 @@ import { MobileCommentsSheet } from "./components/MobileCommentsSheet";
 import { QueueSheet } from "./components/QueueSheet";
 import { TrackActionSheet } from "./components/TrackActionSheet";
 import { registerBackHandler } from "./lib/backHandler";
+import { shareConsumePending } from "./lib/bilibiliBridge";
 import { AlbumDetailPage } from "./pages/AlbumDetailPage";
 import { CachePage } from "./pages/CachePage";
 import { CrawlStudioPage } from "./pages/CrawlStudioPage";
@@ -60,6 +61,7 @@ const MobileShell: React.FC = () => {
   const [floatingLyricsOpen, setFloatingLyricsOpen] = useState(false);
   const [commentTrack, setCommentTrack] = useState<TrackSummary | null>(null);
   const [tierFocusTrack, setTierFocusTrack] = useState<TrackSummary | null>(null);
+  const [incomingShareText, setIncomingShareText] = useState<string | null>(null);
 
   const navigateTo = useCallback((nextTab: MainTab, nextSubView: SubView) => {
     const cur = currentNavRef.current;
@@ -98,6 +100,26 @@ const MobileShell: React.FC = () => {
     if (!isAuthenticated) return;
     return registerBackHandler(() => goBack());
   }, [goBack, isAuthenticated]);
+
+  // Receive Android system shares (e.g. from Bilibili / YouTube "Share -> Honey & Starlight")
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const handleShared = (raw: string) => {
+      const trimmed = raw.trim();
+      if (!trimmed) return;
+      setIncomingShareText(trimmed);
+      navigateTo("mine", { kind: "crawl" });
+    };
+    void shareConsumePending().then((pending) => {
+      if (pending) handleShared(pending);
+    });
+    const onSharedEvent = (ev: Event) => {
+      const text = (ev as CustomEvent<{ text?: string }>).detail?.text;
+      if (text) handleShared(text);
+    };
+    window.addEventListener("hs-shared-text", onSharedEvent);
+    return () => window.removeEventListener("hs-shared-text", onSharedEvent);
+  }, [isAuthenticated, navigateTo]);
 
   if (!isAuthenticated) {
     return <AuthScreen />;
@@ -192,6 +214,8 @@ const MobileShell: React.FC = () => {
           <CrawlStudioPage
             onBack={() => void goBack()}
             onOpenLocalLibrary={openLocalLibrary}
+            incomingShareText={incomingShareText}
+            onConsumeIncomingShare={() => setIncomingShareText(null)}
           />
         ) : subView.kind === "lyrics" ? (
           <LyricsStudioPage

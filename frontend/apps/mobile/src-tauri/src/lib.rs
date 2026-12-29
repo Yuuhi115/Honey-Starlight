@@ -677,6 +677,108 @@ fn floating_lyrics_open_xiaomi_perm_settings(app: AppHandle) -> Result<Value, St
     app.mobile_bridge().invoke("floatingLyricsOpenXiaomiPermSettings", json!({}))
 }
 
+#[tauri::command]
+fn share_consume_pending(app: AppHandle) -> Result<Value, String> {
+    app.mobile_bridge().invoke("shareConsumePending", json!({}))
+}
+
+#[tauri::command]
+async fn bili_get_account(app: AppHandle) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.mobile_bridge().invoke("biliGetAccount", json!({}))
+    })
+    .await
+    .map_err(|e| format!("检查 B 站登录态异常: {e}"))?
+}
+
+#[tauri::command]
+async fn bili_open_login(app: AppHandle) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.mobile_bridge().invoke("biliOpenLogin", json!({}))
+    })
+    .await
+    .map_err(|e| format!("打开 B 站登录页异常: {e}"))?
+}
+
+#[tauri::command]
+fn bili_logout(app: AppHandle) -> Result<Value, String> {
+    app.mobile_bridge().invoke("biliLogout", json!({}))
+}
+
+#[tauri::command]
+async fn bili_search(
+    app: AppHandle,
+    keyword: String,
+    page: i32,
+    order: String,
+) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.mobile_bridge().invoke(
+            "biliSearch",
+            json!({ "keyword": keyword, "page": page, "order": order }),
+        )
+    })
+    .await
+    .map_err(|e| format!("B 站搜索异常: {e}"))?
+}
+
+#[tauri::command]
+async fn bili_get_fav_folders(app: AppHandle) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.mobile_bridge().invoke("biliGetFavFolders", json!({}))
+    })
+    .await
+    .map_err(|e| format!("获取 B 站收藏夹异常: {e}"))?
+}
+
+#[tauri::command]
+async fn bili_get_fav_items(
+    app: AppHandle,
+    media_id: i64,
+    page: i32,
+    keyword: String,
+    is_season: bool,
+) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.mobile_bridge().invoke(
+            "biliGetFavItems",
+            json!({
+                "mediaId": media_id,
+                "page": page,
+                "keyword": keyword,
+                "isSeason": is_season
+            }),
+        )
+    })
+    .await
+    .map_err(|e| format!("获取收藏夹视频异常: {e}"))?
+}
+
+#[tauri::command]
+async fn bili_get_video_pages(app: AppHandle, bvid: String) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.mobile_bridge()
+            .invoke("biliGetVideoPages", json!({ "bvid": bvid }))
+    })
+    .await
+    .map_err(|e| format!("获取分 P 列表异常: {e}"))?
+}
+
+#[tauri::command]
+async fn bili_open_web_browse(app: AppHandle, keyword: Option<String>) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.mobile_bridge()
+            .invoke("biliOpenWebBrowse", json!({ "keyword": keyword }))
+    })
+    .await
+    .map_err(|e| format!("打开 B 站网页直搜异常: {e}"))?
+}
+
+#[tauri::command]
+fn crawler_start_batch(app: AppHandle, payload: Value) -> Result<Value, String> {
+    app.mobile_bridge().invoke("crawlerStartBatch", payload)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -748,6 +850,16 @@ pub fn run() {
             floating_lyrics_set_lyrics,
             floating_lyrics_open_overlay_settings,
             floating_lyrics_open_xiaomi_perm_settings,
+            share_consume_pending,
+            bili_get_account,
+            bili_open_login,
+            bili_logout,
+            bili_search,
+            bili_get_fav_folders,
+            bili_get_fav_items,
+            bili_get_video_pages,
+            bili_open_web_browse,
+            crawler_start_batch,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Honey & Starlight Mobile");

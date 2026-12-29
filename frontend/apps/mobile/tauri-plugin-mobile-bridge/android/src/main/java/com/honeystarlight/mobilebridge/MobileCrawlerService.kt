@@ -34,9 +34,17 @@ data class SliceItemSpec(
     val endSec: Double
 )
 
+data class BatchItemSpec(
+    val url: String,
+    val title: String,
+    val artist: String,
+    val originalArtist: String?,
+    val albumTitle: String?
+)
+
 data class CrawlJobRequest(
     val taskId: String,
-    val mode: String, // "single" | "slice"
+    val mode: String, // "single" | "slice" | "batch"
     val url: String,
     val qualityMode: String, // "m4a_192k" | "original"
     val strategy: String, // "auto" | "full_audio" | "sections"
@@ -47,7 +55,9 @@ data class CrawlJobRequest(
     val singleArtist: String,
     val singleOriginalArtist: String?,
     val singleAlbumTitle: String?,
-    val slices: List<SliceItemSpec>
+    val slices: List<SliceItemSpec>,
+    val batchItems: List<BatchItemSpec> = emptyList(),
+    val batchPlaylistName: String? = null
 )
 
 class MobileCrawlerService : Service() {
@@ -96,8 +106,15 @@ class MobileCrawlerService : Service() {
             cancelRequested = false
             activeProcessId = job.taskId
             statusCleanedTempBytes = 0L
+            statusBatchPlaylistName = job.batchPlaylistName
             logs.clear()
             completedTracks = JSONArray()
+            failedItems = JSONArray()
+            val expectedTotal = when (job.mode) {
+                "slice" -> job.slices.size
+                "batch" -> job.batchItems.size
+                else -> 1
+            }
             updateState(
                 active = true,
                 taskId = job.taskId,
@@ -106,7 +123,7 @@ class MobileCrawlerService : Service() {
                 percent = 3,
                 detail = "初始化内置采集内核...",
                 currentIndex = 0,
-                totalItems = if (job.mode == "slice") job.slices.size else 1,
+                totalItems = expectedTotal,
                 error = null
             )
 
@@ -119,27 +136,28 @@ class MobileCrawlerService : Service() {
             }
 
             jobTmpDir.mkdirs()
-            if (job.mode == "single") {
-                executeSingleTrack(job, jobTmpDir)
-            } else {
-                executeStreamSlices(job, jobTmpDir)
+            when (job.mode) {
+                "single" -> executeSingleTrack(job, jobTmpDir)
+                "batch" -> executeBatchTracks(job, jobTmpDir)
+                else -> executeStreamSlices(job, jobTmpDir)
             }
 
             checkCancelled()
-            val freedBytes = LocalMediaHelpers.dirSizeBytes(jobTmpDir)
+            val remainingBytes = LocalMediaHelpers.dirSizeBytes(jobTmpDir)
             runCatching { jobTmpDir.deleteRecursively() }
-            statusCleanedTempBytes = freedBytes
-            val freedMb = String.format(java.util.Locale.US, "%.1f", freedBytes / (1024.0 * 1024.0))
+            statusCleanedTempBytes += remainingBytes
+            val freedMb = String.format(java.util.Locale.US, "%.1f", statusCleanedTempBytes / (1024.0 * 1024.0))
             appendLog("已自动清理临时缓存 ${freedMb} MB")
+            val failNote = if (failedItems.length() > 0) "，跳过 ${failedItems.length()} 首异常" else ""
             updateState(
                 active = false,
                 taskId = job.taskId,
                 mode = job.mode,
                 stage = "done",
                 percent = 100,
-                detail = "全部采集完成，共入库 ${completedTracks.length()} 首本地曲目 · 已清理 ${freedMb} MB 临时文件",
-                currentIndex = if (job.mode == "slice") job.slices.size else 1,
-                totalItems = if (job.mode == "slice") job.slices.size else 1,
+                detail = "全部采集完成，共入库 ${completedTracks.length()} 首本地曲目$failNote · 已清理 ${freedMb} MB 临时文件",
+                currentIndex = expectedTotal,
+                totalItems = expectedTotal,
                 error = null
             )
         } catch (e: Exception) {
@@ -224,6 +242,129 @@ class MobileCrawlerService : Service() {
         )
         completedTracks.put(record)
         appendLog("已入库本地曲目：${record.optString("title")}")
+    }
+
+    private fun executeBatchTracks(job: CrawlJobRequest, tmpDir: File) {
+        val total = job.batchItems.size
+        if (total == 0) throw IllegalArgumentException("批量采集列表不能为空")
+
+        appendLog("开始串行批量采集（共 $total 首，已开启 2~4 秒礼貌间隔防风控）")
+
+        job.batchItems.forEachIndexed { idx, item ->
+            checkCancelled()
+            val itemTmp = File(tmpDir, "batch_$idx").apply { mkdirs() }
+            val basePct = (8 + (idx.toFloat() / total.toFloat()) * 86f).roundToInt().coerceIn(8, 94)
+            val spanPct = (86f / total.toFloat()).coerceAtLeast(1f)
+            val label = item.title.ifBlank { "第 ${idx + 1} 首" }
+            val shortLabel = if (label.length > 20) "${label.take(20)}…" else label
+
+            updateState(
+                active = true,
+                taskId = job.taskId,
+                mode = "batch",
+                stage = "downloading",
+                percent = basePct,
+                detail = "正在采集 ${idx + 1}/$total：$shortLabel",
+                currentIndex = idx + 1,
+                totalItems = total,
+                error = null
+            )
+
+            try {
+                val outTemplate = File(itemTmp, "track.%(ext)s").absolutePath
+                val procId = "${job.taskId}_b$idx"
+                activeProcessId = procId
+                val req = YoutubeDLRequest(item.url.trim())
+                CrawlerEngine.applyCommonRequestOptions(
+                    this,
+                    item.url.trim(),
+                    req,
+                    job.proxyUrl,
+                    job.useCookies,
+                    job.extractorArgs
+                )
+                req.addOption("-f", "bestaudio/best")
+                req.addOption("--write-thumbnail")
+                req.addOption("--convert-thumbnails", "jpg")
+                req.addOption("-o", outTemplate)
+                if (job.qualityMode == "m4a_192k") {
+                    req.addOption("-x")
+                    req.addOption("--audio-format", "m4a")
+                    req.addOption("--audio-quality", "192K")
+                }
+
+                YoutubeDL.getInstance().execute(req, procId) { progress, _, line ->
+                    if (!line.isNullOrBlank()) appendLog(line.trim())
+                    if (progress >= 0f) {
+                        val pct = (basePct + (progress / 100f) * spanPct * 0.85f).roundToInt().coerceIn(basePct, 96)
+                        updateState(
+                            true,
+                            job.taskId,
+                            "batch",
+                            "downloading",
+                            pct,
+                            "正在采集 ${idx + 1}/$total：$shortLabel (${progress.roundToInt()}%)",
+                            idx + 1,
+                            total,
+                            null
+                        )
+                    }
+                }
+                checkCancelled()
+
+                val audioFile = findDownloadedAudio(itemTmp)
+                    ?: throw IllegalStateException("未找到下载音频文件")
+                val thumbFile = findDownloadedThumbnail(itemTmp)
+
+                val record = saveToLocalLibrary(
+                    audioSrc = audioFile,
+                    coverSrc = thumbFile,
+                    title = item.title.ifBlank { "未命名单曲" },
+                    artist = item.artist.ifBlank { "HACHI" },
+                    originalArtist = item.originalArtist,
+                    albumTitle = item.albumTitle,
+                    sourceUrl = item.url.trim()
+                )
+                completedTracks.put(record)
+                appendLog("✓ [${idx + 1}/$total] 已入库：${record.optString("title")}")
+            } catch (e: Exception) {
+                if (cancelRequested || e is YoutubeDL.CanceledException || e is InterruptedException) {
+                    throw e
+                }
+                val rawErr = e.message ?: "下载失败"
+                val lower = rawErr.lowercase(java.util.Locale.US)
+                // Immediately stop remaining queue if Bilibili anti-bot 412/-352 triggers
+                if (lower.contains("412") || lower.contains("-352")) {
+                    throw IllegalStateException("触发 B 站临时风控（412/352），已自动暂停剩余队列保护账号；已完成 ${completedTracks.length()} 首入库，请稍后再试。")
+                }
+                val friendly = CrawlerEngine.formatFriendlyError(rawErr)
+                failedItems.put(
+                    JSONObject()
+                        .put("title", label)
+                        .put("url", item.url)
+                        .put("reason", friendly)
+                )
+                appendLog("✗ [${idx + 1}/$total] 跳过「$shortLabel」：$friendly")
+            } finally {
+                statusCleanedTempBytes += LocalMediaHelpers.dirSizeBytes(itemTmp)
+                runCatching { itemTmp.deleteRecursively() }
+            }
+
+            // Polite 2.0~4.0s rate-limit pause between tracks
+            if (idx < total - 1) {
+                val delayMs = kotlin.random.Random.nextLong(2000L, 4000L)
+                val endAt = System.currentTimeMillis() + delayMs
+                while (System.currentTimeMillis() < endAt) {
+                    checkCancelled()
+                    Thread.sleep(250L)
+                }
+            }
+        }
+
+        if (completedTracks.length() == 0 && failedItems.length() > 0) {
+            val firstReason = failedItems.optJSONObject(0)?.optString("reason") ?: "批量采集全部失败"
+            throw IllegalStateException(firstReason)
+        }
     }
 
     private fun executeStreamSlices(job: CrawlJobRequest, tmpDir: File) {
@@ -516,8 +657,10 @@ class MobileCrawlerService : Service() {
         @Volatile private var statusCurrentIndex: Int = 0
         @Volatile private var statusTotalItems: Int = 0
         @Volatile private var statusCleanedTempBytes: Long = 0L
+        @Volatile private var statusBatchPlaylistName: String? = null
         @Volatile private var statusError: String? = null
         @Volatile private var completedTracks: JSONArray = JSONArray()
+        @Volatile private var failedItems: JSONArray = JSONArray()
         private val logs = CopyOnWriteArrayList<String>()
 
         private fun appendLog(line: String) {
@@ -559,9 +702,11 @@ class MobileCrawlerService : Service() {
                 .put("currentIndex", statusCurrentIndex)
                 .put("totalItems", statusTotalItems)
                 .put("cleanedTempBytes", statusCleanedTempBytes)
+                .put("batchPlaylistName", statusBatchPlaylistName ?: JSONObject.NULL)
                 .put("error", statusError ?: JSONObject.NULL)
                 .put("logs", logArr)
                 .put("completedTracks", completedTracks)
+                .put("failedItems", failedItems)
         }
 
         fun resetCompleted() {
@@ -571,8 +716,10 @@ class MobileCrawlerService : Service() {
                 statusPercent = 0
                 statusDetail = ""
                 statusCleanedTempBytes = 0L
+                statusBatchPlaylistName = null
                 statusError = null
                 completedTracks = JSONArray()
+                failedItems = JSONArray()
                 logs.clear()
             }
         }

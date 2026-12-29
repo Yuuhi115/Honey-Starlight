@@ -106,19 +106,27 @@ export interface SliceItemInput {
   endSec: number;
 }
 
+export interface BatchFailedItem {
+  title: string;
+  url: string;
+  reason: string;
+}
+
 export interface CrawlerStatus {
   active: boolean;
   taskId: string | null;
-  mode: "idle" | "single" | "slice";
+  mode: "idle" | "single" | "slice" | "batch";
   stage: "idle" | "init" | "downloading" | "slicing" | "saving" | "done" | "cancelled" | "error";
   percent: number;
   detail: string;
   currentIndex: number;
   totalItems: number;
   cleanedTempBytes?: number;
+  batchPlaylistName?: string | null;
   error: string | null;
   logs: string[];
   completedTracks: LocalTrackRecord[];
+  failedItems?: BatchFailedItem[];
 }
 
 export async function localListTracks(): Promise<LocalTrackRecord[]> {

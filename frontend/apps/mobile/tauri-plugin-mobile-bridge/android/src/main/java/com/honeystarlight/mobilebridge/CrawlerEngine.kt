@@ -103,6 +103,16 @@ object CrawlerEngine {
             if (hasCookies) {
                 req.addOption("--cookies", cookieFile.absolutePath)
             }
+        } else {
+            // Domestic Bilibili: strictly direct (no proxy, no YouTube cookies).
+            // If user logged into Bilibili locally, pass isolated bili_cookies.txt for higher bitrate audio.
+            val lower = url.trim().lowercase(Locale.US)
+            if (lower.contains("bilibili.com") || lower.contains("b23.tv")) {
+                val biliCookieFile = BilibiliClient.biliCookiesFile(context)
+                if (biliCookieFile.exists() && biliCookieFile.length() > 20L) {
+                    req.addOption("--cookies", biliCookieFile.absolutePath)
+                }
+            }
         }
         // Note: For domestic sites (Bilibili etc.), simply omit --proxy, --cookies, and ejs:github.
         // Never pass req.addOption("--proxy", "") because youtubedl-android skips empty values,
@@ -133,6 +143,9 @@ object CrawlerEngine {
             lower.contains("older than 90 days")
         ) {
             return "YouTube 签名解析失败（内置 yt-dlp 版本过旧）。请先点击「一键热更新 yt-dlp 内核」后重试。"
+        }
+        if (lower.contains("http error 412") || lower.contains("code -412") || lower.contains("code -352")) {
+            return "触发 B 站临时限流（412/352）：请稍等几分钟或先登录 B 站账号后再试。"
         }
         if (lower.contains("confirm you're not a bot") || lower.contains("confirm you\u2019re not a bot")) {
             return "触发 YouTube 人机验证：请在「代理 / Cookies」中登录提取 Cookies 或切换 VPN 节点后重试。"

@@ -174,11 +174,24 @@ export const LocalLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
       setLocalRecords(merged);
       setStorageStats(await localGetStorageStats());
       if (autoPlaylistName && autoPlaylistName.trim()) {
+        const cleanName = autoPlaylistName.trim();
         const keys = records.map((r) => toLocalTrackKey(r.id));
-        await createLocalPlaylist(autoPlaylistName.trim(), "由手机歌回采集切片自动生成", keys);
+        const existing = hybridState.local_playlists.find((p) => p.name.trim() === cleanName);
+        if (existing) {
+          const updatedTrackIds = Array.from(new Set([...existing.track_ids, ...keys]));
+          const now = new Date().toISOString();
+          await persistHybrid({
+            ...hybridState,
+            local_playlists: hybridState.local_playlists.map((p) =>
+              p.id === existing.id ? { ...p, track_ids: updatedTrackIds, updated_at: now } : p
+            ),
+          });
+        } else {
+          await createLocalPlaylist(cleanName, "由手机采集自动生成", keys);
+        }
       }
     },
-    [createLocalPlaylist]
+    [createLocalPlaylist, hybridState, persistHybrid]
   );
 
   const updateLocalTrack = useCallback(

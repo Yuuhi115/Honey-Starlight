@@ -235,6 +235,50 @@ class FloatingLyricsSetArgs {
     var lines: List<NativeLyricLineArg> = emptyList()
 }
 
+@InvokeArg
+class BiliSearchArgs {
+    var keyword: String = ""
+    var page: Int = 1
+    var order: String = "totalrank"
+}
+
+@InvokeArg
+class BiliFavItemsArgs {
+    var mediaId: Long = 0L
+    var page: Int = 1
+    var keyword: String = ""
+    var isSeason: Boolean = false
+}
+
+@InvokeArg
+class BiliVideoPagesArgs {
+    var bvid: String = ""
+}
+
+@InvokeArg
+class BiliOpenWebArgs {
+    var keyword: String? = null
+}
+
+@InvokeArg
+class BatchItemArg {
+    var url: String = ""
+    var title: String = ""
+    var artist: String = "HACHI"
+    var originalArtist: String? = null
+    var albumTitle: String? = null
+}
+
+@InvokeArg
+class StartBatchCrawlArgs {
+    var qualityMode: String = "m4a_192k"
+    var items: List<BatchItemArg> = emptyList()
+    var playlistName: String? = null
+    var proxyUrl: String? = null
+    var useCookies: Boolean = true
+    var extractorArgs: String? = null
+}
+
 @TauriPlugin
 class MobileBridgePlugin(private val activity: Activity) : Plugin(activity) {
 
@@ -271,6 +315,19 @@ class MobileBridgePlugin(private val activity: Activity) : Plugin(activity) {
         val savedOverlayCfg = NativeLyricsSyncStore.getConfig(activity.applicationContext)
         if (savedOverlayCfg.enabled && SystemHelpers.canDrawOverlays(activity.applicationContext)) {
             FloatingLyricsService.syncState(activity.applicationContext, savedOverlayCfg)
+        }
+        ShareIntentStore.setListener { sharedText ->
+            activity.runOnUiThread {
+                val safeJson = org.json.JSONObject.quote(sharedText)
+                boundWebView?.let { wv ->
+                    runCatching {
+                        wv.evaluateJavascript(
+                            "window.dispatchEvent(new CustomEvent('hs-shared-text',{detail:{text:$safeJson}}));",
+                            null
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -1222,6 +1279,190 @@ class MobileBridgePlugin(private val activity: Activity) : Plugin(activity) {
             invoke.resolve(JSObject().put("opened", target))
         } catch (e: Exception) {
             invoke.reject(e.message ?: "无法打开系统权限页")
+        }
+    }
+
+    // ==================== A4 Bilibili In-App Search, Login, Favorites Batch & Share Receive ====================
+
+    @Command
+    fun shareConsumePending(invoke: Invoke) {
+        val text = ShareIntentStore.consumePendingText()
+        invoke.resolve(JSObject().put("text", text ?: ""))
+    }
+
+    @Command
+    fun biliGetAccount(invoke: Invoke) {
+        ioExecutor.execute {
+            try {
+                val res = BilibiliClient.getAccountStatus(activity.applicationContext)
+                invoke.resolve(JSObject(res.toString()))
+            } catch (e: Exception) {
+                invoke.reject(e.message ?: "检查 B 站登录态失败")
+            }
+        }
+    }
+
+    @Command
+    fun biliOpenLogin(invoke: Invoke) {
+        val intent = Intent(activity, BilibiliWebActivity::class.java).apply {
+            putExtra("mode", "login")
+        }
+        startActivityForResult(invoke, intent, "onBiliLoginResult")
+    }
+
+    @ActivityCallback
+    fun onBiliLoginResult(invoke: Invoke, result: ActivityResult) {
+        if (result.resultCode != Activity.RESULT_OK) {
+            invoke.resolve(JSObject().put("cancelled", true).put("loggedIn", false))
+            return
+        }
+        ioExecutor.execute {
+            try {
+                val acc = BilibiliClient.getAccountStatus(activity.applicationContext)
+                acc.put("cancelled", false)
+                invoke.resolve(JSObject(acc.toString()))
+            } catch (e: Exception) {
+                invoke.reject(e.message ?: "验证 B 站登录态失败")
+            }
+        }
+    }
+
+    @Command
+    fun biliLogout(invoke: Invoke) {
+        BilibiliClient.clearSession(activity.applicationContext)
+        invoke.resolve(JSObject().put("ok", true))
+    }
+
+    @Command
+    fun biliSearch(invoke: Invoke) {
+        val args = invoke.parseArgs(BiliSearchArgs::class.java)
+        ioExecutor.execute {
+            try {
+                val res = BilibiliClient.searchVideos(
+                    activity.applicationContext,
+                    args.keyword,
+                    args.page,
+                    args.order
+                )
+                invoke.resolve(JSObject(res.toString()))
+            } catch (e: Exception) {
+                invoke.reject(e.message ?: "B 站搜索失败")
+            }
+        }
+    }
+
+    @Command
+    fun biliGetFavFolders(invoke: Invoke) {
+        ioExecutor.execute {
+            try {
+                val res = BilibiliClient.getFavoriteFolders(activity.applicationContext)
+                invoke.resolve(JSObject(res.toString()))
+            } catch (e: Exception) {
+                invoke.reject(e.message ?: "获取 B 站收藏夹失败")
+            }
+        }
+    }
+
+    @Command
+    fun biliGetFavItems(invoke: Invoke) {
+        val args = invoke.parseArgs(BiliFavItemsArgs::class.java)
+        ioExecutor.execute {
+            try {
+                val res = BilibiliClient.getFavoriteItems(
+                    activity.applicationContext,
+                    args.mediaId,
+                    args.page,
+                    args.keyword,
+                    args.isSeason
+                )
+                invoke.resolve(JSObject(res.toString()))
+            } catch (e: Exception) {
+                invoke.reject(e.message ?: "获取收藏夹视频失败")
+            }
+        }
+    }
+
+    @Command
+    fun biliGetVideoPages(invoke: Invoke) {
+        val args = invoke.parseArgs(BiliVideoPagesArgs::class.java)
+        ioExecutor.execute {
+            try {
+                val arr = BilibiliClient.getVideoPages(activity.applicationContext, args.bvid)
+                invoke.resolve(JSObject().put("pages", JSArray(arr.toString())))
+            } catch (e: Exception) {
+                invoke.reject(e.message ?: "获取分 P 列表失败")
+            }
+        }
+    }
+
+    @Command
+    fun biliOpenWebBrowse(invoke: Invoke) {
+        val args = invoke.parseArgs(BiliOpenWebArgs::class.java)
+        val intent = Intent(activity, BilibiliWebActivity::class.java).apply {
+            putExtra("mode", "browse")
+            putExtra("keyword", args.keyword ?: "")
+        }
+        startActivityForResult(invoke, intent, "onBiliWebBrowseResult")
+    }
+
+    @ActivityCallback
+    fun onBiliWebBrowseResult(invoke: Invoke, result: ActivityResult) {
+        val data = result.data
+        if (result.resultCode != Activity.RESULT_OK || data == null) {
+            invoke.resolve(JSObject().put("cancelled", true))
+            return
+        }
+        invoke.resolve(
+            JSObject()
+                .put("cancelled", false)
+                .put("action", data.getStringExtra("action") ?: "single")
+                .put("bvid", data.getStringExtra("bvid") ?: "")
+                .put("url", data.getStringExtra("url") ?: "")
+                .put("title", data.getStringExtra("title") ?: "")
+        )
+    }
+
+    @Command
+    fun crawlerStartBatch(invoke: Invoke) {
+        try {
+            val args = invoke.parseArgs(StartBatchCrawlArgs::class.java)
+            if (args.items.isEmpty()) {
+                invoke.reject("批量采集列表不能为空")
+                return
+            }
+            requestNotificationPermissionIfNeeded()
+            val taskId = "batch_${UUID.randomUUID().toString().take(8)}"
+            MobileCrawlerService.startJob(
+                activity,
+                CrawlJobRequest(
+                    taskId = taskId,
+                    mode = "batch",
+                    url = args.items.first().url.trim(),
+                    qualityMode = args.qualityMode.ifBlank { "m4a_192k" },
+                    strategy = "auto",
+                    proxyUrl = args.proxyUrl?.trim()?.takeIf { it.isNotBlank() },
+                    useCookies = args.useCookies,
+                    extractorArgs = args.extractorArgs?.trim()?.takeIf { it.isNotBlank() },
+                    singleTitle = "",
+                    singleArtist = "HACHI",
+                    singleOriginalArtist = null,
+                    singleAlbumTitle = null,
+                    slices = emptyList(),
+                    batchItems = args.items.map {
+                        BatchItemSpec(
+                            url = it.url.trim(),
+                            title = it.title.trim(),
+                            artist = it.artist.trim().ifBlank { "HACHI" },
+                            originalArtist = it.originalArtist?.trim()?.takeIf { s -> s.isNotBlank() },
+                            albumTitle = it.albumTitle?.trim()?.takeIf { s -> s.isNotBlank() }
+                        )
+                    },
+                    batchPlaylistName = args.playlistName?.trim()?.takeIf { it.isNotBlank() }
+                )
+            )
+            invoke.resolve(JSObject().put("taskId", taskId))
+        } catch (e: Exception) {
+            invoke.reject(e.message ?: "启动批量采集失败")
         }
     }
 }

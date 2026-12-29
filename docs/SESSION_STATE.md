@@ -1,8 +1,8 @@
 # 项目断点状态（SESSION_STATE）
 
-- **最后更新**：2026-12-29 22:57
-- **当前阶段**：`Android A3 正式版（v0.3.0 / versionCode=3000，全局双风格穿透悬浮歌词 + 可选锁屏全屏歌词 + 两项 UX 体验优化）编译签名与归档完成，待用户覆盖安装统一实测后启动 Android A4（v0.4.0 B 站内嵌搜索/登录/收藏夹批量采集）`（PC 双端 `v0.5.1` 严格冻结，后端零改动）
-- **当前状态**：`阿里云 M5 后端（Alembic head = 0006）在线稳定运行，A1–A3 零后端改动；正式包 release\android\v0.3.0\Honey-Starlight_android_v0.3.0-arm64.apk（62.44 MB，versionCode=3000，v2/v3 同密钥验签通过）及 docs/tasks/a3-delivery-report.md 已落盘`
+- **最后更新**：2026-12-29 23:16
+- **当前阶段**：`Android A4 正式版（v0.4.0 / versionCode=4000，B 站内嵌搜索 + 账号登录 + 收藏夹/合集多选串行批量采集 + 分享口令与系统分享接收）编译签名与归档完成，待用户覆盖安装统一实测（A4 + A2 留测的 BYOK AI 与触屏打点台）`（PC 双端 `v0.5.1` 严格冻结，后端零改动）
+- **当前状态**：`阿里云 M5 后端（Alembic head = 0006）在线稳定运行，A1–A4 零后端改动；正式包 release\android\v0.4.0\Honey-Starlight_android_v0.4.0-arm64.apk（62.50 MB，versionCode=4000，v2/v3 同密钥验签通过）及 docs/tasks/a4-delivery-report.md 已落盘`
 
 ## 1. 关键入口索引（防幻觉精准定位，勿盲扫全仓）
 - 设计文档：[PRD.md](file:///e:/hachi%20player/docs/PRD.md)、[UI_SPEC.md](file:///e:/hachi%20player/docs/UI_SPEC.md)（已升级至 `v1.7`，锁定 Android A1–A3 规划与移动端交互规范）、[ANDROID_ARCHITECTURE.md](file:///e:/hachi%20player/docs/ANDROID_ARCHITECTURE.md)（已升级至 `v1.2`，锁定 A2.1 审查 5 项修复、方案 A 存储目录与 VPN 切换网络自愈设计）、[API_CONTRACT.md](file:///e:/hachi%20player/docs/API_CONTRACT.md)（`v1.6`，后端零改动直接复用）
@@ -71,7 +71,13 @@
   - 落地默认关闭的独立可选 `LockScreenLyricsActivity`（锁屏全屏三轨滚动歌词 + 切歌控制 + 右滑/解锁自动退出）与小米澎湃 OS / MIUI「悬浮窗 + 后台弹出界面 + 锁屏显示」权限检测与直达引导；
   - 完成两项 UX 打磨：清理「我的」等页面中的开发者视角文案与进度标签；手机歌词工作室选歌器升级为统一风格可搜索 `BottomSheet`（`LyricsStudioTrackPickerSheet`，支持按歌名/歌手搜索、未配词/已配词筛选与状态标记，已配词曲目同样可重搜再编辑）；
   - 产出 `release\android\v0.3.0\Honey-Starlight_android_v0.3.0-arm64.apk`（`62.44 MB`，`versionCode=3000`，v2/v3 同密钥验签通过，`SHA-256: A87FE02C88266AFC10302719BAE25A85C8E5265CCC91AA7C2447AEC8C8C50D87`），落盘 `docs/tasks/a3-delivery-report.md`。
-- [ ] **待用户真机统一验收 Android `v0.3.0`（A3 悬浮/锁屏歌词 + UX 优化 + A2 留测的 BYOK AI 与触屏打点台）后，启动下一阶段 Android A4（`v0.4.0` B 站内嵌搜索 + 账号登录 + 收藏夹多选批量采集 + 分享口令接收）**。
+- [x] **Android A3（`v0.3.0`）真机验收通过（2026-12-29）**：用户实测全局双风格悬浮歌词、点击穿透与通知栏解锁、可选锁屏全屏歌词及两项 UX 优化均无问题。
+- [x] **Android A4（`v0.4.0`）全栈开发、编译签名与归档完成（2026-12-29，Gemini，零后端改动、PC 零回归、YouTube 原流程零改动）**：
+  - 落地 `BilibiliClient.kt` + `BilibiliWebActivity.kt`：严格国内直连、独立本机隔离 B 站登录 Cookie（`bili_cookies.txt`）、WBI 签名站内搜、网页版直搜防风控兜底（视频页底部浮出「采集 / 切片」）、我创建的与我收藏的公开收藏夹/合集列表、多 P 分集选择；
+  - 升级 `MobileCrawlerService.kt` 新增 `batch` 串行批量采集队列（并发=1、随机 2~4 秒礼貌间隔、单首即时清扫临时文件、单首容错跳过与 `412/-352` 自动熔断保护、自动创建或去重追加同名本地歌单）；
+  - 落地 B 站分享口令自动提取（`【标题】https://b23.tv/...` / 裸 BV 号）与 Android 系统 `ACTION_SEND` 分享菜单接收（`ShareReceiveActivity.kt`）；
+  - 产出 `release\android\v0.4.0\Honey-Starlight_android_v0.4.0-arm64.apk`（`62.50 MB`，`versionCode=4000`，v2/v3 同密钥验签通过，`SHA-256: BB058464EDCF98F1F6FC2B03E515E36E91EDFAA9FC929CF714CB2476F79AA3AB`），落盘 `docs/tasks/a4-delivery-report.md`。
+- [ ] **待用户覆盖安装 Android `v0.4.0` 完成统一实测（A4 B 站搜索/登录/收藏夹批量采集/系统分享 + A2 留测的 BYOK AI 三轨生成与全屏触屏打点台）**。
 
 ## 4. 下一步唯一优先动作（Next Action）
-1. 等待用户覆盖安装 `release\android\v0.3.0\Honey-Starlight_android_v0.3.0-arm64.apk` 完成统一真机验收；确认通过后，按已确认方案启动 **Android A4（`v0.4.0` B 站内嵌搜索 + 账号登录 + 收藏夹多选批量采集）**。
+1. 等待用户覆盖安装 `release\android\v0.4.0\Honey-Starlight_android_v0.4.0-arm64.apk` 完成统一真机验收（含 A4 全部新功能与 A2 留待统一测的两项歌词工作室功能）。

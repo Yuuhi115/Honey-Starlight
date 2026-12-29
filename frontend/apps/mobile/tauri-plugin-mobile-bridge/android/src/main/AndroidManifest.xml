@@ -50,6 +50,26 @@
             android:theme="@style/Theme.AppCompat.Light.NoActionBar" />
 
         <activity
+            android:name="com.honeystarlight.mobilebridge.BilibiliWebActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:theme="@style/Theme.AppCompat.Light.NoActionBar" />
+
+        <activity
+            android:name="com.honeystarlight.mobilebridge.ShareReceiveActivity"
+            android:exported="true"
+            android:label="采集到 Honey &amp; Starlight"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
+        <activity
             android:name="com.honeystarlight.mobilebridge.LockScreenLyricsActivity"
             android:exported="false"
             android:excludeFromRecents="true"

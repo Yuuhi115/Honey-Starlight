@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import type { SliceQualityMode } from "@honey-starlight/shared";
 import {
   CheckCircle2,
@@ -6,17 +6,34 @@ import {
   ChevronLeft,
   ChevronUp,
   Cookie,
+  FolderHeart,
   Globe,
+  Link2,
   Music,
   Plus,
   Scissors,
+  Search,
   Settings2,
   Sparkles,
   Trash2,
   XCircle,
 } from "lucide-react";
+import { BilibiliFavoritesPanel } from "../components/BilibiliFavoritesPanel";
+import { BilibiliMultiPSheet } from "../components/BilibiliMultiPSheet";
+import { BilibiliSearchPanel } from "../components/BilibiliSearchPanel";
 import { CrawlerSettingsSheet } from "../components/CrawlerSettingsSheet";
 import { registerBackHandler } from "../lib/backHandler";
+import {
+  biliGetAccount,
+  biliLogout,
+  biliOpenLogin,
+  crawlerStartBatch,
+  extractBvidFromUrl,
+  extractMediaUrlFromShareText,
+  type BatchCrawlItemInput,
+  type BiliAccountStatus,
+  type BiliVideoItem,
+} from "../lib/bilibiliBridge";
 import {
   cookiesGetStatus,
   crawlerCancel,
@@ -45,8 +62,11 @@ import { useToast } from "../state/ToastContext";
 interface CrawlStudioPageProps {
   onBack: () => void;
   onOpenLocalLibrary: () => void;
+  incomingShareText?: string | null;
+  onConsumeIncomingShare?: () => void;
 }
 
+type StudioTab = "link" | "bili_search" | "bili_fav";
 type CrawlMode = "single" | "slice";
 type WizardStep = 1 | 2 | 3;
 
@@ -83,9 +103,21 @@ function clearIngestedTaskMark(): void {
 export const CrawlStudioPage: React.FC<CrawlStudioPageProps> = ({
   onBack,
   onOpenLocalLibrary,
+  incomingShareText,
+  onConsumeIncomingShare,
 }) => {
-  const { ingestCrawledTracks } = useLocalLibrary();
+  const { localRecords, ingestCrawledTracks } = useLocalLibrary();
   const { notify } = useToast();
+
+  const [studioTab, setStudioTab] = useState<StudioTab>("link");
+  const [biliAccount, setBiliAccount] = useState<BiliAccountStatus>({
+    loggedIn: false,
+    mid: 0,
+    uname: "",
+    face: "",
+    vipStatus: 0,
+  });
+  const [multiPVideo, setMultiPVideo] = useState<BiliVideoItem | null>(null);
 
   const [settings, setSettings] = useState<CrawlerSettings>(loadCrawlerSettings);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -121,6 +153,106 @@ export const CrawlStudioPage: React.FC<CrawlStudioPageProps> = ({
   // Execution status
   const [status, setStatus] = useState<CrawlerStatus | null>(null);
   const [logsOpen, setLogsOpen] = useState(false);
+
+  const collectedBvids = useMemo(() => {
+    const set = new Set<string>();
+    localRecords.forEach((rec) => {
+      const bv = extractBvidFromUrl(rec.source_url);
+      if (bv) set.add(bv);
+    });
+    return set;
+  }, [localRecords]);
+
+  // Handle incoming Android system share text (e.g. from Bilibili / YouTube "Share -> Honey & Starlight")
+  useEffect(() => {
+    if (!incomingShareText) return;
+    const parsed = extractMediaUrlFromShareText(incomingShareText);
+    if (parsed.url) {
+      setStudioTab("link");
+      setStep(1);
+      setUrl(parsed.url);
+      if (parsed.hintTitle && !singleTitle) {
+        setSingleTitle(parsed.hintTitle);
+      }
+      notify("已接收分享链接，点击「解析链接并进入下一步」即可采集", "success");
+    }
+    onConsumeIncomingShare?.();
+  }, [incomingShareText, notify, onConsumeIncomingShare, singleTitle]);
+
+  // Load Bilibili account status once
+  useEffect(() => {
+    void biliGetAccount().then(setBiliAccount).catch(() => undefined);
+  }, []);
+
+  const handleBiliLogin = async () => {
+    if (!isTauriMobile()) {
+      notify("B 站登录仅在 Android 客户端中可用", "info");
+      return;
+    }
+    try {
+      const res = await biliOpenLogin();
+      if (res.cancelled) return;
+      setBiliAccount(res);
+      if (res.loggedIn) {
+        notify(`已登录 B 站账号：${res.uname}`, "success");
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "B 站登录失败", "error");
+    }
+  };
+
+  const handleBiliLogout = async () => {
+    await biliLogout();
+    setBiliAccount({ loggedIn: false, mid: 0, uname: "", face: "", vipStatus: 0 });
+    notify("已退出 B 站账号并清除本机登录凭证", "info");
+  };
+
+  const handlePickBiliSingle = (pickedUrl: string, title: string, uploader: string) => {
+    setStudioTab("link");
+    setMode("single");
+    setUrl(pickedUrl);
+    setSingleTitle(title || "未命名单曲");
+    setSingleArtist(uploader || "HACHI");
+    setSingleOriginalArtist("");
+    setSingleAlbum("");
+    setStep(2);
+  };
+
+  const handlePickBiliSlice = (pickedUrl: string, title: string) => {
+    setStudioTab("link");
+    setMode("slice");
+    setUrl(pickedUrl);
+    setPlaylistName(title || "HACHI 歌回切片");
+    setStep(2);
+  };
+
+  const handleStartBatchCrawl = async (payload: {
+    items: BatchCrawlItemInput[];
+    qualityMode: SliceQualityMode;
+    playlistName: string | null;
+  }) => {
+    if (!isTauriMobile()) {
+      notify("批量采集仅在 Android 客户端中可用", "info");
+      return;
+    }
+    try {
+      clearIngestedTaskMark();
+      await crawlerReset();
+      await crawlerStartBatch({
+        qualityMode: payload.qualityMode,
+        items: payload.items,
+        playlistName: payload.playlistName,
+        proxyUrl: settings.proxyUrl,
+        useCookies: settings.useCookies,
+        extractorArgs: settings.extractorArgs,
+      });
+      setStudioTab("link");
+      setStep(3);
+      setStatus(await crawlerGetStatus());
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "启动批量采集失败", "error");
+    }
+  };
 
   // Back gesture inside step 2 returns cleanly to step 1
   useEffect(() => {
@@ -166,11 +298,15 @@ export const CrawlStudioPage: React.FC<CrawlStudioPageProps> = ({
         ) {
           markTaskIngested(st.taskId);
           const autoName =
-            st.mode === "slice" && autoPlaylist ? playlistName.trim() || "手机歌回切片歌单" : undefined;
+            st.mode === "batch"
+              ? st.batchPlaylistName?.trim() || undefined
+              : st.mode === "slice" && autoPlaylist
+                ? playlistName.trim() || "手机歌回切片歌单"
+                : undefined;
           await ingestCrawledTracks(st.completedTracks, autoName);
           const freedMb = ((st.cleanedTempBytes ?? 0) / (1024 * 1024)).toFixed(1);
           notify(
-            `已入库 ${st.completedTracks.length} 首本地曲目${autoName ? `并创建歌单「${autoName}」` : ""}（已清理 ${freedMb} MB 临时文件）`,
+            `已入库 ${st.completedTracks.length} 首本地曲目${autoName ? `并归入歌单「${autoName}」` : ""}（已清理 ${freedMb} MB 临时文件）`,
             "success"
           );
           // Do NOT call crawlerReset() here — keep the 100% completion view visible
@@ -183,10 +319,28 @@ export const CrawlStudioPage: React.FC<CrawlStudioPageProps> = ({
     return () => window.clearInterval(timer);
   }, [autoPlaylist, ingestCrawledTracks, notify, playlistName, status?.active, step]);
 
+  const handleUrlInputChange = (raw: string) => {
+    const parsed = extractMediaUrlFromShareText(raw);
+    if (parsed.extractedFromShareText && parsed.url) {
+      setUrl(parsed.url);
+      if (parsed.hintTitle && !singleTitle) {
+        setSingleTitle(parsed.hintTitle);
+      }
+      notify("已自动从分享口令提取链接", "info");
+    } else {
+      setUrl(raw);
+    }
+  };
+
   const handleProbeAndNext = async () => {
-    if (!url.trim()) {
+    const parsed = extractMediaUrlFromShareText(url);
+    const targetUrl = parsed.url.trim();
+    if (!targetUrl) {
       notify("请先粘贴 YouTube 或 B 站视频链接", "error");
       return;
+    }
+    if (targetUrl !== url.trim()) {
+      setUrl(targetUrl);
     }
     if (!isTauriMobile()) {
       setStep(2);
@@ -196,7 +350,7 @@ export const CrawlStudioPage: React.FC<CrawlStudioPageProps> = ({
     setProbeError(null);
     try {
       const info = await crawlerProbeUrl({
-        url: url.trim(),
+        url: targetUrl,
         proxyUrl: settings.proxyUrl,
         useCookies: settings.useCookies,
         extractorArgs: settings.extractorArgs,
@@ -375,6 +529,58 @@ export const CrawlStudioPage: React.FC<CrawlStudioPageProps> = ({
         </button>
       </div>
 
+      {/* Top Mode Switcher: Link/Slice | Bilibili Search | Bilibili Favorites */}
+      {step !== 3 && (
+        <div className="grid grid-cols-3 gap-1.5 rounded-2xl bg-[var(--bg-elevated)] p-1">
+          {(
+            [
+              ["link", "链接 / 切片", Link2],
+              ["bili_search", "B 站站内搜", Search],
+              ["bili_fav", "B 站收藏夹", FolderHeart],
+            ] as const
+          ).map(([key, label, Icon]) => {
+            const active = studioTab === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setStudioTab(key)}
+                className={`flex min-h-[38px] items-center justify-center gap-1 rounded-xl text-xs font-semibold transition ${
+                  active
+                    ? "bg-[var(--accent-honey)] text-white shadow-sm"
+                    : "text-[var(--text-secondary)]"
+                }`}
+              >
+                <Icon size={13} /> {label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {studioTab === "bili_search" && step !== 3 ? (
+        <BilibiliSearchPanel
+          account={biliAccount}
+          collectedBvids={collectedBvids}
+          onLogin={handleBiliLogin}
+          onLogout={handleBiliLogout}
+          onPickSingle={handlePickBiliSingle}
+          onPickSlice={handlePickBiliSlice}
+          onOpenMultiP={setMultiPVideo}
+        />
+      ) : studioTab === "bili_fav" && step !== 3 ? (
+        <BilibiliFavoritesPanel
+          account={biliAccount}
+          collectedBvids={collectedBvids}
+          defaultQuality={settings.defaultQuality}
+          onLogin={handleBiliLogin}
+          onLogout={handleBiliLogout}
+          onPickSlice={handlePickBiliSlice}
+          onOpenMultiP={setMultiPVideo}
+          onStartBatch={handleStartBatchCrawl}
+        />
+      ) : (
+        <>
       {/* 3-Step Stepper */}
       <div className="grid grid-cols-3 gap-2">
         {(
@@ -454,12 +660,12 @@ export const CrawlStudioPage: React.FC<CrawlStudioPageProps> = ({
 
           <div className="hs-glass space-y-3 rounded-2xl p-4">
             <label className="block text-xs font-semibold text-[var(--text-primary)]">
-              粘贴视频链接（支持 YouTube / Bilibili）
+              粘贴视频链接或 B 站分享口令（支持 YouTube / Bilibili）
             </label>
             <input
               value={url}
-              onChange={(e) => setUrl(e.target.value)}
-              placeholder="https://www.youtube.com/watch?v=..."
+              onChange={(e) => handleUrlInputChange(e.target.value)}
+              placeholder="粘贴链接、BV 号或【标题】https://b23.tv/..."
               className="h-12 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface-solid)] px-3.5 text-sm text-[var(--text-primary)] outline-none"
             />
             <button
@@ -755,14 +961,26 @@ export const CrawlStudioPage: React.FC<CrawlStudioPageProps> = ({
             )}
 
             {status.stage === "done" && (
-              <div className="flex items-start gap-2 rounded-xl bg-[var(--status-success)]/10 p-3 text-xs font-medium text-[var(--status-success)]">
-                <CheckCircle2 size={16} className="mt-0.5 shrink-0" />
-                <span>
-                  全部音频已落盘至本机曲库（共 {status.completedTracks.length} 首）
-                  {typeof status.cleanedTempBytes === "number" && status.cleanedTempBytes > 0
-                    ? `，已自动清理 ${(status.cleanedTempBytes / (1024 * 1024)).toFixed(1)} MB 临时缓存文件。`
-                    : "，临时文件已自动清理。"}
-                </span>
+              <div className="space-y-2">
+                <div className="flex items-start gap-2 rounded-xl bg-[var(--status-success)]/10 p-3 text-xs font-medium text-[var(--status-success)]">
+                  <CheckCircle2 size={16} className="mt-0.5 shrink-0" />
+                  <span>
+                    全部音频已落盘至本机曲库（共 {status.completedTracks.length} 首）
+                    {typeof status.cleanedTempBytes === "number" && status.cleanedTempBytes > 0
+                      ? `，已自动清理 ${(status.cleanedTempBytes / (1024 * 1024)).toFixed(1)} MB 临时缓存文件。`
+                      : "，临时文件已自动清理。"}
+                  </span>
+                </div>
+                {status.failedItems && status.failedItems.length > 0 && (
+                  <div className="space-y-1 rounded-xl bg-amber-500/10 p-3 text-[11px] text-amber-800 dark:text-amber-200">
+                    <p className="font-semibold">以下 {status.failedItems.length} 首已跳过：</p>
+                    {status.failedItems.map((fi, i) => (
+                      <p key={i} className="truncate">
+                        • {fi.title}：{fi.reason}
+                      </p>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 
@@ -818,6 +1036,15 @@ export const CrawlStudioPage: React.FC<CrawlStudioPageProps> = ({
           </div>
         </div>
       )}
+        </>
+      )}
+
+      <BilibiliMultiPSheet
+        video={multiPVideo}
+        onClose={() => setMultiPVideo(null)}
+        onPickSingle={handlePickBiliSingle}
+        onPickSlice={handlePickBiliSlice}
+      />
 
       <CrawlerSettingsSheet
         open={settingsOpen}
