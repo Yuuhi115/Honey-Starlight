@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { TrackCategory, TrackSummary } from "@honey-starlight/shared";
 import { Home, Library, Search, User } from "lucide-react";
 import { AuthScreen } from "./components/AuthScreen";
+import { FloatingLyricsSheet } from "./components/FloatingLyricsSheet";
 import { FullscreenPlayer } from "./components/FullscreenPlayer";
 import { LocalTrackEditSheet } from "./components/LocalTrackEditSheet";
 import { MiniPlayer } from "./components/MiniPlayer";
@@ -56,6 +57,7 @@ const MobileShell: React.FC = () => {
   const [actionTrack, setActionTrack] = useState<TrackSummary | null>(null);
   const [editingLocalTrack, setEditingLocalTrack] = useState<TrackSummary | null>(null);
   const [queueOpen, setQueueOpen] = useState(false);
+  const [floatingLyricsOpen, setFloatingLyricsOpen] = useState(false);
   const [commentTrack, setCommentTrack] = useState<TrackSummary | null>(null);
   const [tierFocusTrack, setTierFocusTrack] = useState<TrackSummary | null>(null);
 
@@ -198,7 +200,10 @@ const MobileShell: React.FC = () => {
             onOpenCrawlStudio={openCrawlStudio}
           />
         ) : subView.kind === "settings" ? (
-          <SettingsPage onBack={() => void goBack()} />
+          <SettingsPage
+            onBack={() => void goBack()}
+            onOpenFloatingLyrics={() => setFloatingLyricsOpen(true)}
+          />
         ) : tab === "home" ? (
           <HomePage
             onOpenAlbum={openAlbum}
@@ -232,6 +237,7 @@ const MobileShell: React.FC = () => {
             onOpenCrawlStudio={openCrawlStudio}
             onOpenLyricsStudio={() => openLyricsStudio(null)}
             onOpenLocalLibrary={openLocalLibrary}
+            onOpenFloatingLyrics={() => setFloatingLyricsOpen(true)}
           />
         )}
       </main>
@@ -274,6 +280,12 @@ const MobileShell: React.FC = () => {
         onOpenComments={(track) => setCommentTrack(track)}
         onOpenActions={(track) => setActionTrack(track)}
         onOpenLyricsStudio={(track) => openLyricsStudio(track)}
+        onOpenFloatingLyrics={() => setFloatingLyricsOpen(true)}
+      />
+
+      <FloatingLyricsSheet
+        open={floatingLyricsOpen}
+        onClose={() => setFloatingLyricsOpen(false)}
       />
 
       <TrackActionSheet

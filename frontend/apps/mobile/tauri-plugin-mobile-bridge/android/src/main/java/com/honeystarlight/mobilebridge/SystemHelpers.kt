@@ -1,6 +1,7 @@
 package com.honeystarlight.mobilebridge
 
 import android.app.Activity
+import android.app.AppOpsManager
 import android.content.ComponentName
 import android.content.ContentValues
 import android.content.Context
@@ -9,6 +10,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.Process
 import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Base64
@@ -19,11 +21,79 @@ import java.io.File
 
 object SystemHelpers {
 
+    private const val MIUI_OP_SHOW_WHEN_LOCKED = 10020
+    private const val MIUI_OP_BACKGROUND_START_ACTIVITY = 10021
+
     fun isXiaomiDevice(): Boolean {
         val m = (Build.MANUFACTURER ?: "").lowercase()
         val b = (Build.BRAND ?: "").lowercase()
         return m.contains("xiaomi") || m.contains("redmi") || m.contains("poco") ||
             b.contains("xiaomi") || b.contains("redmi") || b.contains("poco")
+    }
+
+    fun canDrawOverlays(context: Context): Boolean {
+        return Settings.canDrawOverlays(context)
+    }
+
+    fun checkMiuiBgStartStatus(context: Context): String {
+        if (!isXiaomiDevice()) return "unknown"
+        return checkMiuiOp(context, MIUI_OP_BACKGROUND_START_ACTIVITY)
+    }
+
+    fun checkMiuiLockScreenStatus(context: Context): String {
+        if (!isXiaomiDevice()) return "unknown"
+        return checkMiuiOp(context, MIUI_OP_SHOW_WHEN_LOCKED)
+    }
+
+    private fun checkMiuiOp(context: Context, opCode: Int): String {
+        return try {
+            val ops = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+            val method = ops.javaClass.getMethod(
+                "checkOpNoThrow",
+                Int::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType,
+                String::class.java
+            )
+            val result = method.invoke(ops, opCode, Process.myUid(), context.packageName) as Int
+            if (result == AppOpsManager.MODE_ALLOWED) "granted" else "denied"
+        } catch (_: Exception) {
+            "unknown"
+        }
+    }
+
+    fun openOverlayPermissionSettings(activity: Activity): String {
+        val pkg = activity.packageName
+        val candidates = listOf(
+            Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$pkg")),
+            Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION),
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg"))
+        )
+        return launchFirstAvailable(activity, candidates)
+    }
+
+    fun openXiaomiPermissionSettings(activity: Activity): String {
+        val pkg = activity.packageName
+        val candidates = listOf(
+            Intent("miui.intent.action.APP_PERM_EDITOR").apply {
+                setClassName(
+                    "com.miui.securitycenter",
+                    "com.miui.permcenter.permissions.PermissionsEditorActivity"
+                )
+                putExtra("extra_pkgname", pkg)
+            },
+            Intent("miui.intent.action.APP_PERM_EDITOR").apply {
+                setClassName(
+                    "com.miui.securitycenter",
+                    "com.miui.permcenter.permissions.AppPermissionsEditorActivity"
+                )
+                putExtra("extra_pkgname", pkg)
+            },
+            Intent("miui.intent.action.APP_PERM_EDITOR").apply {
+                putExtra("extra_pkgname", pkg)
+            },
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg"))
+        )
+        return launchFirstAvailable(activity, candidates)
     }
 
     fun setStatusBarStyle(activity: Activity, isLightTheme: Boolean) {

@@ -11,6 +11,7 @@ import {
 } from "@honey-starlight/shared";
 import {
   ArrowDownUp,
+  ChevronDown,
   ChevronLeft,
   Clock,
   Crosshair,
@@ -24,12 +25,15 @@ import {
   Sparkles,
   Trash2,
 } from "lucide-react";
+import { LyricsStudioTrackPickerSheet } from "../components/LyricsStudioTrackPickerSheet";
 import { MobileByokSheet } from "../components/MobileByokSheet";
 import { MobileLyricsSearchSheet } from "../components/MobileLyricsSearchSheet";
 import { MobileTapSyncOverlay } from "../components/MobileTapSyncOverlay";
 import { registerBackHandler } from "../lib/backHandler";
+import { floatingLyricsPushLyrics } from "../lib/floatingLyricsBridge";
 import { localDeleteLyrics, localGetLyrics, localSaveLyrics } from "../lib/lyricsBridge";
 import { isTauriMobile } from "../lib/mobileBridge";
+import { useAuth } from "../state/AuthContext";
 import { useLocalLibrary } from "../state/LocalLibraryContext";
 import { usePlayer } from "../state/PlayerContext";
 import { useToast } from "../state/ToastContext";
@@ -45,6 +49,7 @@ export const LyricsStudioPage: React.FC<LyricsStudioPageProps> = ({
   onBack,
   onOpenCrawlStudio,
 }) => {
+  const { api } = useAuth();
   const { localTracks, refreshLocalLibrary } = useLocalLibrary();
   const { currentTrack, isPlaying, currentTime, speed, playTrack, togglePlay, seek, setSpeed } = usePlayer();
   const { notify } = useToast();
@@ -59,6 +64,7 @@ export const LyricsStudioPage: React.FC<LyricsStudioPageProps> = ({
   const [editingIdx, setEditingIdx] = useState<number | null>(null);
   const [timeDraft, setTimeDraft] = useState("");
 
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [byokOpen, setByokOpen] = useState(false);
   const [tapSyncOpen, setTapSyncOpen] = useState(false);
@@ -157,6 +163,13 @@ export const LyricsStudioPage: React.FC<LyricsStudioPageProps> = ({
       setLines(sorted);
       setDirty(false);
       await refreshLocalLibrary();
+      if (currentTrack?.id === selectedTrack.id) {
+        void floatingLyricsPushLyrics({
+          trackId: selectedTrack.id,
+          offsetMs,
+          lines: sorted,
+        });
+      }
       window.dispatchEvent(new CustomEvent("hs-local-lyrics-updated", { detail: { trackId: selectedTrack.id } }));
       notify(`已保存本机三轨歌词（${sorted.length} 行）`, "success");
     } catch (err) {
@@ -171,6 +184,13 @@ export const LyricsStudioPage: React.FC<LyricsStudioPageProps> = ({
     if (isTauriMobile()) {
       await localDeleteLyrics(extractLocalTrackId(selectedTrack.id));
       await refreshLocalLibrary();
+      if (currentTrack?.id === selectedTrack.id) {
+        void floatingLyricsPushLyrics({
+          trackId: selectedTrack.id,
+          offsetMs: 0,
+          lines: [],
+        });
+      }
       window.dispatchEvent(new CustomEvent("hs-local-lyrics-updated", { detail: { trackId: selectedTrack.id } }));
     }
     setLines([]);
@@ -241,25 +261,70 @@ export const LyricsStudioPage: React.FC<LyricsStudioPageProps> = ({
       ) : (
         <>
           <div className="hs-glass space-y-2.5 rounded-[22px] p-3.5">
-            <label className="text-[11px] font-semibold text-[var(--text-secondary)]">
-              当前配词本机曲目（共 {localTracks.length} 首）
-            </label>
-            <select
-              value={selectedId}
-              onChange={(e) => setSelectedId(e.target.value)}
-              className="h-11 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-solid)] px-3 text-xs font-medium text-[var(--text-primary)] outline-none"
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                当前配词本机曲目（共 {localTracks.length} 首）
+              </span>
+              {selectedTrack && (
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                    selectedTrack.has_lyrics || lines.length > 0
+                      ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                      : "bg-[var(--bg-elevated)] text-[var(--text-secondary)]"
+                  }`}
+                >
+                  {selectedTrack.has_lyrics || lines.length > 0 ? "已配词 · 可重编辑" : "未配词"}
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setPickerOpen(true)}
+              className="flex min-h-[54px] w-full items-center gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-solid)] px-3 py-2 text-left transition active:scale-[0.99]"
             >
-              {localTracks.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.has_lyrics ? "✓ " : ""}
-                  {t.title}
-                  {t.original_artist ? ` · ${t.original_artist}` : ""}
-                </option>
-              ))}
-            </select>
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-[var(--bg-elevated)] text-[var(--accent-honey)]">
+                {selectedTrack &&
+                api.resolveAssetUrl(selectedTrack.cover_thumb_url || selectedTrack.cover_full_url) ? (
+                  <img
+                    src={
+                      api.resolveAssetUrl(
+                        selectedTrack.cover_thumb_url || selectedTrack.cover_full_url
+                      ) ?? ""
+                    }
+                    alt=""
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <Music2 size={18} />
+                )}
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-xs font-semibold text-[var(--text-primary)]">
+                  {selectedTrack?.title || "点击选择本机曲目"}
+                </p>
+                <p className="mt-0.5 truncate text-[11px] text-[var(--text-secondary)]">
+                  {selectedTrack
+                    ? selectedTrack.original_artist
+                      ? `${selectedTrack.artist} · 原唱 ${selectedTrack.original_artist}`
+                      : selectedTrack.album_title || selectedTrack.artist
+                    : "支持搜索歌名或歌手"}
+                </p>
+              </div>
+              <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--accent-honey)]">
+                切换 <ChevronDown size={13} />
+              </span>
+            </button>
 
             {/* Inline Mini Transport */}
-            {selectedTrack && (
+            <LyricsStudioTrackPickerSheet
+        open={pickerOpen}
+        onClose={() => setPickerOpen(false)}
+        tracks={localTracks}
+        selectedId={selectedId}
+        onSelect={(track) => setSelectedId(track.id)}
+      />
+
+      {selectedTrack && (
               <div className="flex items-center justify-between gap-2 pt-1">
                 <div className="flex items-center gap-1.5">
                   <button
@@ -286,7 +351,15 @@ export const LyricsStudioPage: React.FC<LyricsStudioPageProps> = ({
           </div>
 
           {/* Four Studio Action Tools */}
-          {selectedTrack && (
+          <LyricsStudioTrackPickerSheet
+        open={pickerOpen}
+        onClose={() => setPickerOpen(false)}
+        tracks={localTracks}
+        selectedId={selectedId}
+        onSelect={(track) => setSelectedId(track.id)}
+      />
+
+      {selectedTrack && (
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
@@ -321,7 +394,15 @@ export const LyricsStudioPage: React.FC<LyricsStudioPageProps> = ({
           )}
 
           {/* Offset & Utility Bar */}
-          {selectedTrack && (
+          <LyricsStudioTrackPickerSheet
+        open={pickerOpen}
+        onClose={() => setPickerOpen(false)}
+        tracks={localTracks}
+        selectedId={selectedId}
+        onSelect={(track) => setSelectedId(track.id)}
+      />
+
+      {selectedTrack && (
             <div className="hs-glass flex flex-wrap items-center justify-between gap-2 rounded-2xl px-3.5 py-2.5 text-xs">
               <div className="flex items-center gap-1.5">
                 <span className="text-[11px] text-[var(--text-secondary)]">全局偏移</span>
@@ -506,6 +587,14 @@ export const LyricsStudioPage: React.FC<LyricsStudioPageProps> = ({
       )}
 
       {/* Sheets & Overlays */}
+      <LyricsStudioTrackPickerSheet
+        open={pickerOpen}
+        onClose={() => setPickerOpen(false)}
+        tracks={localTracks}
+        selectedId={selectedId}
+        onSelect={(track) => setSelectedId(track.id)}
+      />
+
       {selectedTrack && (
         <>
           <MobileLyricsSearchSheet

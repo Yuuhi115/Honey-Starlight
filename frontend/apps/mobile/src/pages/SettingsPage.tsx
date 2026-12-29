@@ -3,16 +3,27 @@ import type { MotionLevel, ThemeMode } from "@honey-starlight/shared";
 import {
   BatteryCharging,
   ChevronLeft,
+  ChevronRight,
   FolderOpen,
   HardDrive,
   LogOut,
   RefreshCw,
   ShieldAlert,
   Sparkles,
+  Subtitles,
   Trash2,
+  Unlock,
   Wifi,
 } from "lucide-react";
 import {
+  DEFAULT_FLOATING_LYRICS_STATE,
+  floatingLyricsGetState,
+  floatingLyricsOpenOverlaySettings,
+  floatingLyricsUpdateConfig,
+  type FloatingLyricsState,
+} from "../lib/floatingLyricsBridge";
+import {
+  isTauriMobile,
   nativeGetDeviceInfo,
   nativeOpenAutostartSettings,
   nativeOpenBatterySettings,
@@ -29,16 +40,17 @@ import { useToast } from "../state/ToastContext";
 
 interface SettingsPageProps {
   onBack: () => void;
+  onOpenFloatingLyrics: () => void;
 }
 
-const APP_VERSION = "v0.2.0 (Android A2 · build 2003)";
+const APP_VERSION = "v0.3.0 (build 3000)";
 
 function formatMb(bytes: number): string {
   if (!bytes || bytes <= 0) return "0.0 MB";
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-export const SettingsPage: React.FC<SettingsPageProps> = ({ onBack }) => {
+export const SettingsPage: React.FC<SettingsPageProps> = ({ onBack, onOpenFloatingLyrics }) => {
   const { api, user, serverUrl, setServerUrl, resetServerUrl, syncBootstrapServerUrl, logout } = useAuth();
   const { settings, updateSettings } = useSettings();
   const { refreshRemoteTheme } = useRemoteTheme();
@@ -46,6 +58,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onBack }) => {
 
   const [deviceInfo, setDeviceInfo] = useState<DeviceInfo | null>(null);
   const [storageInfo, setStorageInfo] = useState<MobileStorageInfo | null>(null);
+  const [floatingState, setFloatingState] = useState<FloatingLyricsState>(
+    DEFAULT_FLOATING_LYRICS_STATE
+  );
   const [switchingStorage, setSwitchingStorage] = useState(false);
   const [clearingTemp, setClearingTemp] = useState(false);
   const [versionTap, setVersionTap] = useState(0);
@@ -56,7 +71,44 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onBack }) => {
   useEffect(() => {
     void nativeGetDeviceInfo().then(setDeviceInfo);
     void nativeStorageGetInfo().then(setStorageInfo);
+    const syncFloating = () => void floatingLyricsGetState().then(setFloatingState);
+    syncFloating();
+    window.addEventListener("hs-floating-lyrics-changed", syncFloating);
+    window.addEventListener("focus", syncFloating);
+    return () => {
+      window.removeEventListener("hs-floating-lyrics-changed", syncFloating);
+      window.removeEventListener("focus", syncFloating);
+    };
   }, []);
+
+  const handleToggleFloatingQuick = async () => {
+    if (!isTauriMobile()) {
+      notify("全局悬浮歌词仅在 Android 客户端中可用", "info");
+      return;
+    }
+    try {
+      const next = await floatingLyricsUpdateConfig({ enabled: !floatingState.enabled });
+      setFloatingState(next);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes("NEED_OVERLAY_PERMISSION")) {
+        notify("请先开启「显示在其他应用上层」悬浮窗权限", "info");
+        await floatingLyricsOpenOverlaySettings().catch(() => undefined);
+      } else {
+        notify(msg || "操作失败", "error");
+      }
+    }
+  };
+
+  const handleUnlockFloatingQuick = async () => {
+    try {
+      const next = await floatingLyricsUpdateConfig({ locked: false, hidden: false });
+      setFloatingState(next);
+      notify("已解除悬浮歌词点击穿透锁定", "success");
+    } catch {
+      notify("解除锁定失败", "error");
+    }
+  };
 
   const handleSwitchStorageMode = async (mode: "internal" | "external") => {
     if (storageInfo?.mode === mode || switchingStorage) return;
@@ -208,6 +260,52 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onBack }) => {
               {label}
             </button>
           ))}
+        </div>
+      </section>
+
+      {/* Floating & Lock-Screen Lyrics Section */}
+      <section className="hs-glass space-y-3 rounded-[24px] p-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Subtitles size={16} className="text-[var(--accent-honey)]" />
+            <span className="text-sm font-bold text-[var(--text-primary)]">悬浮歌词与锁屏歌词</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void handleToggleFloatingQuick()}
+            className={`min-h-[34px] rounded-full px-3.5 text-xs font-semibold transition ${
+              floatingState.enabled
+                ? "bg-[var(--accent-honey)] text-white shadow-sm"
+                : "bg-[var(--bg-elevated)] text-[var(--text-primary)]"
+            }`}
+          >
+            {floatingState.enabled ? "悬浮词已开" : "开启悬浮词"}
+          </button>
+        </div>
+        <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+          {floatingState.enabled
+            ? floatingState.locked
+              ? "悬浮歌词当前处于点击穿透锁定状态，可点下方按钮或下拉通知栏一键解锁。"
+              : "悬浮歌词运行中，支持深色毛玻璃与纯透明描边两种风格。"
+            : "支持桌面透明穿透悬浮歌词与可选锁屏全屏歌词。"}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {floatingState.enabled && floatingState.locked && (
+            <button
+              type="button"
+              onClick={() => void handleUnlockFloatingQuick()}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-2xl bg-[var(--accent-honey)] px-3.5 text-xs font-semibold text-white"
+            >
+              <Unlock size={13} /> 一键解除穿透锁定
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onOpenFloatingLyrics}
+            className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1 rounded-2xl bg-[var(--bg-elevated)] px-3.5 text-xs font-semibold text-[var(--text-primary)]"
+          >
+            样式、锁屏歌词与权限设置 <ChevronRight size={14} />
+          </button>
         </div>
       </section>
 

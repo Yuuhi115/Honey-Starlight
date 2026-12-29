@@ -64,11 +64,15 @@
   - **A2.1（已完成首轮真机验证）**：落地 `youtubedl-android:0.18.1` 前台采集切片、WebView Cookies 提取、代理与 `yt-dlp` 热更新、本地曲库导入/编辑/导出与混合歌单；首轮真机已跑通 YouTube 单曲/Cookies 与基本采集，收集到 5 项体验与稳定性改进点；
   - **A2.2 合拢正式 `v0.2.0`（下一步整体交付）**：先一次性修复 A2.1 审查的 5 项改进点（完成态 0% 误显、清理空间明示、方案 A 存储目录查看/切换、VPN 切换自愈断连根治、B 站域名直连与友好提示），紧接着完成手机歌词工作室 + BYOK AI 前台流式三轨生成 + 全屏触屏 Tap-to-Sync 打点台（`onPointerDown` + 实时原生毫秒查询 + 屏幕常亮）+ 区间重锚定，合并打包发布正式 **`v0.2.0`**。
 
-### 2.3 插件三（A3）：安卓全局悬浮歌词（`FloatingLyricsPlugin`）
+### 2.3 插件三（A3）：安卓全局悬浮歌词与可选锁屏全屏歌词（`FloatingLyricsService` + `LockScreenLyricsActivity`）
 - **核心能力**：
-  1. 基于系统 `WindowManager` + `SYSTEM_ALERT_WINDOW` 渲染原生轻量悬浮歌词视图（默认双行：日语原文 + 中文译文，支持切换单/双/三轨、字号、透明度与拖动位置记忆）；
-  2. 锁定穿透模式开启 `WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE`，彻底不拦截底层任意 App 点击；
-  3. **双路防锁死解锁**：在媒体/常驻通知栏提供**「解锁穿透 / 显示隐藏悬浮歌词」**一键快捷按钮，同时支持回到主 App 设置页或播放页一键解锁。
+  1. **原生脱离 WebView 实时同步（`NativeLyricsSyncStore`）**：由 `MobileAudioService` 在切歌时自动读取本地 `<filesDir>/local_library/lyrics/<id>.json` 或通过 `activeNetwork` 拉取云端 `/api/v1/tracks/<id>/lyrics`（同时支持前端编辑保存后立即推送），以 120ms 节流直连 ExoPlayer 实时进度，**切后台或锁屏连续切歌 100% 不断步**；
+  2. **全局悬浮歌词（`WindowManager` + `SYSTEM_ALERT_WINDOW`）**：默认双行（日语原文 + 中文译文），支持 `orig / dual_zh / dual_romaji / triple` 四档轨道、字号、透明度与 Y 轴拖动记忆；同时支持**半透明深色毛玻璃胶囊**与**纯透明无底板强描边文字**两种视觉风格；
+  3. **点击穿透与双路防锁死解锁**：锁定后开启 `FLAG_NOT_TOUCHABLE` 彻底不拦截底层 App 点击；常驻通知栏提供**「解锁穿透 / 锁定穿透」与「隐藏 / 显示悬浮窗」**一键快捷按钮，同时支持在主 App 全屏播放页 / 设置页 / 我的页一键解锁；
+  4. **独立可选锁屏全屏歌词（默认关闭）**：通过 `MobileAudioService` 动态监听 `ACTION_SCREEN_OFF`，播放中拉起带 `setShowWhenLocked(true)` 的原生 `LockScreenLyricsActivity`（展示时钟、大封面、三轨滚动歌词、上/下一首/播放控制与右滑解锁），配合小米「锁屏显示 + 后台弹出界面」权限引导。
+
+### 2.4 下一阶段规划（A4 / `v0.4.0`）：B 站内嵌搜索与收藏夹批量采集
+- 仅针对 B 站流程（YouTube 流程不变）：复用原生 WebView 登录 B 站并独立本地隔离保存 B 站 Cookie（绝不上传云端、不与 YouTube 混用）；接入 B 站 WBI 搜索（配内嵌网页版兜底直搜）、收藏夹多选串行限速批量采集队列（自动去重 + 长视频歌回分流 + 自动建歌单）与 B 站分享口令 / `ACTION_SEND` 系统分享接收。
 
 ---
 

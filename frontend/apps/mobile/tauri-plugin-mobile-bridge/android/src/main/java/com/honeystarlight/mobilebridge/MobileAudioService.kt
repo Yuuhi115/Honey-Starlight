@@ -1,10 +1,13 @@
 package com.honeystarlight.mobilebridge
 
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.OptIn
@@ -75,6 +78,27 @@ class MobileAudioService : MediaSessionService() {
     @Volatile private var hadNetworkError: Boolean = false
     @Volatile private var lastResumePositionMs: Long = 0L
     @Volatile private var loadSeq: Long = 0L
+
+    private val screenOffReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != Intent.ACTION_SCREEN_OFF) return
+            val cfg = NativeLyricsSyncStore.getConfig(this@MobileAudioService)
+            if (!cfg.lockScreenLyricsEnabled) return
+            mainHandler.post {
+                if (!exoPlayer.isPlaying || currentIndex !in queue.indices) return@post
+                runCatching {
+                    val launch = Intent(this@MobileAudioService, LockScreenLyricsActivity::class.java).apply {
+                        addFlags(
+                            Intent.FLAG_ACTIVITY_NEW_TASK or
+                                Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                                Intent.FLAG_ACTIVITY_NO_ANIMATION
+                        )
+                    }
+                    startActivity(launch)
+                }
+            }
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -154,6 +178,13 @@ class MobileAudioService : MediaSessionService() {
         addSession(session)
         activeService = this
 
+        val screenFilter = IntentFilter(Intent.ACTION_SCREEN_OFF)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(screenOffReceiver, screenFilter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(screenOffReceiver, screenFilter)
+        }
+
         pendingAction?.let { action ->
             pendingAction = null
             action(this)
@@ -172,6 +203,7 @@ class MobileAudioService : MediaSessionService() {
 
     override fun onDestroy() {
         if (activeService === this) activeService = null
+        runCatching { unregisterReceiver(screenOffReceiver) }
         netExecutor.shutdownNow()
         mediaSession?.let { session ->
             if (isSessionAdded(session)) {
@@ -245,7 +277,12 @@ class MobileAudioService : MediaSessionService() {
             exoPlayer.stop()
             exoPlayer.clearMediaItems()
             currentIndex = -1
+            NativeLyricsSyncStore.onTrackChanged(applicationContext, null, authContext)
         }
+    }
+
+    fun getCurrentTrack(): MobileQueueTrack? {
+        return queue.getOrNull(currentIndex)
     }
 
     fun playNext(userTriggered: Boolean) {
@@ -311,6 +348,7 @@ class MobileAudioService : MediaSessionService() {
         hadNetworkError = false
         val track = queue[index]
         val seq = ++loadSeq
+        NativeLyricsSyncStore.onTrackChanged(applicationContext, track, authContext)
 
         val localFile = track.localPath?.takeIf { it.isNotBlank() }?.let { File(it) }
         if (localFile != null && localFile.exists()) {

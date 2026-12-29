@@ -205,6 +205,36 @@ class StartByokArgs {
     var audioUrl: String? = null
 }
 
+@InvokeArg
+class FloatingLyricsUpdateArgs {
+    var enabled: Boolean? = null
+    var locked: Boolean? = null
+    var hidden: Boolean? = null
+    var displayMode: String? = null
+    var visualStyle: String? = null
+    var fontSizeSp: Int? = null
+    var bgOpacity: Float? = null
+    var textOpacity: Float? = null
+    var posY: Int? = null
+    var lockScreenLyricsEnabled: Boolean? = null
+}
+
+@InvokeArg
+class NativeLyricLineArg {
+    var timeMs: Long = 0L
+    var text: String = ""
+    var translation: String? = null
+    var romaji: String? = null
+}
+
+@InvokeArg
+class FloatingLyricsSetArgs {
+    var trackId: String = ""
+    var offsetMs: Long = 0L
+    var localOffsetMs: Long = 0L
+    var lines: List<NativeLyricLineArg> = emptyList()
+}
+
 @TauriPlugin
 class MobileBridgePlugin(private val activity: Activity) : Plugin(activity) {
 
@@ -226,6 +256,22 @@ class MobileBridgePlugin(private val activity: Activity) : Plugin(activity) {
         }
         registerNetworkCallback()
         registerBackGestureHandler()
+        NativeLyricsSyncStore.addConfigListener {
+            activity.runOnUiThread {
+                boundWebView?.let { wv ->
+                    runCatching {
+                        wv.evaluateJavascript(
+                            "window.dispatchEvent(new CustomEvent('hs-floating-lyrics-changed'));",
+                            null
+                        )
+                    }
+                }
+            }
+        }
+        val savedOverlayCfg = NativeLyricsSyncStore.getConfig(activity.applicationContext)
+        if (savedOverlayCfg.enabled && SystemHelpers.canDrawOverlays(activity.applicationContext)) {
+            FloatingLyricsService.syncState(activity.applicationContext, savedOverlayCfg)
+        }
     }
 
     private fun registerBackGestureHandler() {
@@ -1075,6 +1121,107 @@ class MobileBridgePlugin(private val activity: Activity) : Plugin(activity) {
             } catch (e: Exception) {
                 invoke.reject("导入歌词文件失败：${e.message}")
             }
+        }
+    }
+
+    // ==================== A3 Global Floating Lyrics & Optional Lock-Screen Lyrics ====================
+
+    private fun buildFloatingLyricsStateJson(): JSObject {
+        val ctx = activity.applicationContext
+        val cfg = NativeLyricsSyncStore.getConfig(ctx)
+        val canDraw = SystemHelpers.canDrawOverlays(ctx)
+        return JSObject()
+            .put("enabled", cfg.enabled && canDraw)
+            .put("rawEnabled", cfg.enabled)
+            .put("locked", cfg.locked)
+            .put("hidden", cfg.hidden)
+            .put("displayMode", cfg.displayMode)
+            .put("visualStyle", cfg.visualStyle)
+            .put("fontSizeSp", cfg.fontSizeSp)
+            .put("bgOpacity", cfg.bgOpacity.toDouble())
+            .put("textOpacity", cfg.textOpacity.toDouble())
+            .put("posY", cfg.posY)
+            .put("lockScreenLyricsEnabled", cfg.lockScreenLyricsEnabled)
+            .put("canDrawOverlays", canDraw)
+            .put("isXiaomi", SystemHelpers.isXiaomiDevice())
+            .put("miuiBgStart", SystemHelpers.checkMiuiBgStartStatus(ctx))
+            .put("miuiLockScreen", SystemHelpers.checkMiuiLockScreenStatus(ctx))
+    }
+
+    @Command
+    fun floatingLyricsGetState(invoke: Invoke) {
+        invoke.resolve(buildFloatingLyricsStateJson())
+    }
+
+    @Command
+    fun floatingLyricsUpdateConfig(invoke: Invoke) {
+        val args = invoke.parseArgs(FloatingLyricsUpdateArgs::class.java)
+        val ctx = activity.applicationContext
+        val wantsEnable = args.enabled == true
+        if (wantsEnable && !SystemHelpers.canDrawOverlays(ctx)) {
+            invoke.reject("NEED_OVERLAY_PERMISSION")
+            return
+        }
+        if (wantsEnable) {
+            requestNotificationPermissionIfNeeded()
+        }
+        val next = NativeLyricsSyncStore.updateConfig(ctx) { cur ->
+            val nextStyle = args.visualStyle ?: cur.visualStyle
+            val nextBg = args.bgOpacity ?: cur.bgOpacity
+            cur.copy(
+                enabled = args.enabled ?: cur.enabled,
+                locked = args.locked ?: cur.locked,
+                hidden = args.hidden ?: if (args.enabled == true) false else cur.hidden,
+                displayMode = args.displayMode ?: cur.displayMode,
+                visualStyle = nextStyle,
+                fontSizeSp = args.fontSizeSp ?: cur.fontSizeSp,
+                bgOpacity = nextBg,
+                textOpacity = args.textOpacity ?: cur.textOpacity,
+                posY = args.posY ?: cur.posY,
+                lockScreenLyricsEnabled = args.lockScreenLyricsEnabled ?: cur.lockScreenLyricsEnabled
+            )
+        }
+        FloatingLyricsService.syncState(ctx, next)
+        invoke.resolve(buildFloatingLyricsStateJson())
+    }
+
+    @Command
+    fun floatingLyricsSetLyrics(invoke: Invoke) {
+        val args = invoke.parseArgs(FloatingLyricsSetArgs::class.java)
+        val mapped = args.lines.map { line ->
+            NativeLyricLine(
+                timeMs = line.timeMs,
+                text = line.text,
+                translation = line.translation,
+                romaji = line.romaji
+            )
+        }
+        NativeLyricsSyncStore.setLyricsFromFrontend(
+            trackId = args.trackId,
+            offsetMs = args.offsetMs,
+            lines = mapped,
+            localOffsetMs = args.localOffsetMs
+        )
+        invoke.resolve(JSObject().put("ok", true))
+    }
+
+    @Command
+    fun floatingLyricsOpenOverlaySettings(invoke: Invoke) {
+        try {
+            val target = SystemHelpers.openOverlayPermissionSettings(activity)
+            invoke.resolve(JSObject().put("opened", target))
+        } catch (e: Exception) {
+            invoke.reject(e.message ?: "无法打开悬浮窗权限页")
+        }
+    }
+
+    @Command
+    fun floatingLyricsOpenXiaomiPermSettings(invoke: Invoke) {
+        try {
+            val target = SystemHelpers.openXiaomiPermissionSettings(activity)
+            invoke.resolve(JSObject().put("opened", target))
+        } catch (e: Exception) {
+            invoke.reject(e.message ?: "无法打开系统权限页")
         }
     }
 }

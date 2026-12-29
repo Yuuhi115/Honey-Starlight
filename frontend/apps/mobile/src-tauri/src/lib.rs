@@ -652,6 +652,31 @@ async fn lyrics_pick_lrc_file(app: AppHandle) -> Result<Value, String> {
     .map_err(|e| format!("选择歌词文件异常: {e}"))?
 }
 
+#[tauri::command]
+fn floating_lyrics_get_state(app: AppHandle) -> Result<Value, String> {
+    app.mobile_bridge().invoke("floatingLyricsGetState", json!({}))
+}
+
+#[tauri::command]
+fn floating_lyrics_update_config(app: AppHandle, patch: Value) -> Result<Value, String> {
+    app.mobile_bridge().invoke("floatingLyricsUpdateConfig", patch)
+}
+
+#[tauri::command]
+fn floating_lyrics_set_lyrics(app: AppHandle, payload: Value) -> Result<Value, String> {
+    app.mobile_bridge().invoke("floatingLyricsSetLyrics", payload)
+}
+
+#[tauri::command]
+fn floating_lyrics_open_overlay_settings(app: AppHandle) -> Result<Value, String> {
+    app.mobile_bridge().invoke("floatingLyricsOpenOverlaySettings", json!({}))
+}
+
+#[tauri::command]
+fn floating_lyrics_open_xiaomi_perm_settings(app: AppHandle) -> Result<Value, String> {
+    app.mobile_bridge().invoke("floatingLyricsOpenXiaomiPermSettings", json!({}))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -718,6 +743,11 @@ pub fn run() {
             byok_cancel,
             byok_reset,
             lyrics_pick_lrc_file,
+            floating_lyrics_get_state,
+            floating_lyrics_update_config,
+            floating_lyrics_set_lyrics,
+            floating_lyrics_open_overlay_settings,
+            floating_lyrics_open_xiaomi_perm_settings,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Honey & Starlight Mobile");

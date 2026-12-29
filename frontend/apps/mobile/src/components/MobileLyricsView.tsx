@@ -6,6 +6,7 @@ import {
   type TrackLyricsResponse,
 } from "@honey-starlight/shared";
 import { Minus, Plus, RotateCcw, Sparkles } from "lucide-react";
+import { floatingLyricsPushLyrics } from "../lib/floatingLyricsBridge";
 import { localGetLyrics } from "../lib/lyricsBridge";
 import { useAuth } from "../state/AuthContext";
 import { useSettings, type LyricFontSize } from "../state/SettingsContext";
@@ -104,6 +105,16 @@ export const MobileLyricsView: React.FC<MobileLyricsViewProps> = ({
   }, [api, isLocal, reloadTick, trackId]);
 
   const effectiveMs = Math.round(currentTimeSec * 1000) + (lyrics?.offset_ms ?? 0) + localOffsetMs;
+
+  useEffect(() => {
+    if (!lyrics || !lyrics.has_lyrics) return;
+    void floatingLyricsPushLyrics({
+      trackId,
+      offsetMs: lyrics.offset_ms ?? 0,
+      localOffsetMs,
+      lines: lyrics.lines,
+    });
+  }, [localOffsetMs, lyrics, trackId]);
 
   const activeIndex = useMemo(() => {
     if (!lyrics?.lines?.length) return -1;

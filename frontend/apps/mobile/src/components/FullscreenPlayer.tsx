@@ -17,8 +17,14 @@ import {
   SkipBack,
   SkipForward,
   Sparkles,
+  Subtitles,
 } from "lucide-react";
 import { registerBackHandler } from "../lib/backHandler";
+import {
+  DEFAULT_FLOATING_LYRICS_STATE,
+  floatingLyricsGetState,
+  type FloatingLyricsState,
+} from "../lib/floatingLyricsBridge";
 import { useAuth } from "../state/AuthContext";
 import { usePlayer } from "../state/PlayerContext";
 import { MobileLyricsView } from "./MobileLyricsView";
@@ -28,6 +34,7 @@ interface FullscreenPlayerProps {
   onOpenComments: (track: TrackSummary) => void;
   onOpenActions: (track: TrackSummary) => void;
   onOpenLyricsStudio?: (track: TrackSummary) => void;
+  onOpenFloatingLyrics: () => void;
 }
 
 const SPEEDS = [0.75, 1, 1.25, 1.5];
@@ -37,6 +44,7 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
   onOpenComments,
   onOpenActions,
   onOpenLyricsStudio,
+  onOpenFloatingLyrics,
 }) => {
   const { api } = useAuth();
   const {
@@ -62,6 +70,21 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
 
   const [tab, setTab] = useState<"cover" | "lyrics">("cover");
   const [draggingTime, setDraggingTime] = useState<number | null>(null);
+  const [floatingState, setFloatingState] = useState<FloatingLyricsState>(
+    DEFAULT_FLOATING_LYRICS_STATE
+  );
+
+  useEffect(() => {
+    if (!fullscreenOpen) return;
+    const sync = () => void floatingLyricsGetState().then(setFloatingState);
+    sync();
+    window.addEventListener("hs-floating-lyrics-changed", sync);
+    window.addEventListener("focus", sync);
+    return () => {
+      window.removeEventListener("hs-floating-lyrics-changed", sync);
+      window.removeEventListener("focus", sync);
+    };
+  }, [fullscreenOpen]);
 
   useEffect(() => {
     if (!fullscreenOpen) return;
@@ -294,29 +317,38 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
           <button
             type="button"
             onClick={() => setTab(tab === "cover" ? "lyrics" : "cover")}
-            className={`flex min-h-[44px] items-center gap-1.5 px-3 ${
+            className={`flex min-h-[44px] items-center gap-1 px-2 ${
               tab === "lyrics" ? "text-[var(--accent-honey)]" : ""
             }`}
           >
-            <Sparkles size={16} /> 歌词
+            <Sparkles size={15} /> 歌词
+          </button>
+          <button
+            type="button"
+            onClick={onOpenFloatingLyrics}
+            className={`flex min-h-[44px] items-center gap-1 px-2 ${
+              floatingState.enabled ? "text-[var(--accent-honey)] font-semibold" : ""
+            }`}
+          >
+            <Subtitles size={15} /> {floatingState.enabled && floatingState.locked ? "已穿透" : "悬浮词"}
           </button>
           {!local && (
             <>
               <button
                 type="button"
                 onClick={() => onOpenComments(currentTrack)}
-                className="flex min-h-[44px] items-center gap-1.5 px-3"
+                className="flex min-h-[44px] items-center gap-1 px-2"
               >
-                <MessageSquare size={16} /> 评论
+                <MessageSquare size={15} /> 评论
               </button>
               <button
                 type="button"
                 onClick={() => void manualCacheTrack(currentTrack)}
-                className={`flex min-h-[44px] items-center gap-1.5 px-3 ${
+                className={`flex min-h-[44px] items-center gap-1 px-2 ${
                   cached ? "text-[var(--status-success)]" : ""
                 }`}
               >
-                {cached ? <CheckCircle2 size={16} /> : <Download size={16} />}
+                {cached ? <CheckCircle2 size={15} /> : <Download size={15} />}
                 {cached ? "已缓存" : "缓存"}
               </button>
             </>
@@ -324,9 +356,9 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
           <button
             type="button"
             onClick={onOpenQueue}
-            className="flex min-h-[44px] items-center gap-1.5 px-3"
+            className="flex min-h-[44px] items-center gap-1 px-2"
           >
-            <ListMusic size={16} /> 队列
+            <ListMusic size={15} /> 队列
           </button>
         </div>
       </div>

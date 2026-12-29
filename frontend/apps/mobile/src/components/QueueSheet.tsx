@@ -16,7 +16,7 @@ export const QueueSheet: React.FC<QueueSheetProps> = ({ open, onClose }) => {
       open={open}
       onClose={onClose}
       title={`当前播放队列 (${queue.length})`}
-      subtitle="点选曲目立即切换，锁屏后原生 Media3 会自动顺延播放"
+      subtitle="点选曲目立即切换，锁屏后自动顺延播放"
     >
       {queue.length === 0 ? (
         <p className="py-10 text-center text-xs text-[var(--text-secondary)]">播放队列为空</p>
