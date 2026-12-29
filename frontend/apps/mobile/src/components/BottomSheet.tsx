@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { registerBackHandler } from "../lib/backHandler";
+import { usePlayer } from "../state/PlayerContext";
 
 interface BottomSheetProps {
   open: boolean;
@@ -18,8 +19,8 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   title,
   subtitle,
   children,
-  maxHeightClass = "max-h-[85vh]",
 }) => {
+  const { currentTrack, fullscreenOpen } = usePlayer();
   const [expanded, setExpanded] = useState(false);
   const [dragDeltaY, setDragDeltaY] = useState(0);
   const [dragging, setDragging] = useState(false);
@@ -50,7 +51,14 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
 
   if (!open) return null;
 
+  // Keep BottomSheet strictly ABOVE the MiniPlayer + Bottom 4-Tab Nav (never covering them)
+  // unless opened on top of FullscreenPlayer (which already hides the bottom dock).
+  const dockOffsetPx = fullscreenOpen ? 0 : currentTrack ? 136 : 66;
+  const zClass = fullscreenOpen ? "z-[100]" : "z-[25]";
+
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    // Do not hijack taps on the close button
+    if ((e.target as HTMLElement).closest("button")) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     dragStartYRef.current = e.clientY;
     setDragging(true);
@@ -60,8 +68,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (dragStartYRef.current === null) return;
     const dy = e.clientY - dragStartYRef.current;
-    // Allow upward pull slightly to feel responsive, and downward drag to dismiss/collapse
-    setDragDeltaY(Math.max(-90, dy));
+    setDragDeltaY(Math.max(-220, dy));
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -74,67 +81,98 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
 
-    if (dy <= -45) {
+    if (dy <= -40) {
       setExpanded(true);
-    } else if (dy >= 110) {
+    } else if (!expanded && dy >= 95) {
       onCloseRef.current();
-    } else if (dy >= 45 && expanded) {
+    } else if (expanded && dy >= 145) {
+      onCloseRef.current();
+    } else if (expanded && dy >= 40) {
       setExpanded(false);
     }
   };
 
+  // Compute live height / maxHeight so dragging up expands smoothly up to 92vh
+  // while the bottom edge stays docked cleanly above MiniPlayer + Nav.
+  const expandedHeightExpr = fullscreenOpen
+    ? "92dvh"
+    : `min(92dvh, calc(100dvh - env(safe-area-inset-top, 24px) - env(safe-area-inset-bottom, 0px) - ${dockOffsetPx + 14}px))`;
+  const defaultMaxHeightExpr = fullscreenOpen
+    ? "82dvh"
+    : `calc(100dvh - env(safe-area-inset-top, 24px) - env(safe-area-inset-bottom, 0px) - ${dockOffsetPx + 72}px)`;
+
+  const upwardPullPx = dragDeltaY < 0 ? Math.abs(dragDeltaY) : 0;
+  const panelStyle: React.CSSProperties = {
+    maxHeight: expanded ? expandedHeightExpr : upwardPullPx > 0 ? expandedHeightExpr : defaultMaxHeightExpr,
+    height: expanded
+      ? expandedHeightExpr
+      : upwardPullPx > 12
+        ? `min(${expandedHeightExpr}, calc(62dvh + ${upwardPullPx}px))`
+        : undefined,
+    transform: dragDeltaY > 0 ? `translateY(${dragDeltaY}px)` : undefined,
+    transition: dragging ? "none" : "transform 180ms ease-out, height 200ms ease-out, max-height 200ms ease-out",
+  };
+
+  const backdropStyle: React.CSSProperties | undefined = fullscreenOpen
+    ? undefined
+    : { paddingBottom: `calc(env(safe-area-inset-bottom, 0px) + ${dockOffsetPx}px)` };
+
   const sheetNode = (
     <div
-      className="fixed inset-0 z-[100] flex items-end justify-center bg-black/50 backdrop-blur-[2px]"
+      className={`fixed inset-0 ${zClass} flex items-end justify-center bg-black/45 backdrop-blur-[2px]`}
+      style={backdropStyle}
       onClick={onClose}
     >
       <div
-        className={`hs-fade-in flex w-full max-w-lg flex-col rounded-t-[26px] border-t border-[var(--border-strong)] bg-[var(--bg-surface-solid)] shadow-2xl ${
-          expanded ? "h-[92vh] max-h-[92vh]" : maxHeightClass
+        className={`hs-fade-in flex w-full max-w-lg flex-col border border-[var(--border-strong)] bg-[var(--bg-surface-solid)] shadow-2xl ${
+          fullscreenOpen ? "rounded-t-[26px] border-b-0" : "mx-2 rounded-[24px]"
         }`}
-        style={{
-          transform: dragDeltaY > 0 ? `translateY(${dragDeltaY}px)` : undefined,
-          transition: dragging ? "none" : "transform 180ms ease-out, height 180ms ease-out",
-        }}
+        style={panelStyle}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Interactive Drag Handle Area */}
+        {/* Interactive Drag Handle + Header Drag Zone */}
         <div
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerUp}
           onDoubleClick={() => setExpanded((v) => !v)}
-          className="touch-none select-none cursor-grab active:cursor-grabbing flex flex-col items-center pb-2 pt-3"
+          className="touch-none select-none cursor-grab active:cursor-grabbing shrink-0"
           title="向上拖动展开，向下拖动收起或关闭"
         >
-          <div className="h-1.5 w-12 rounded-full bg-[var(--border-strong)]" />
+          <div className="flex justify-center pb-1.5 pt-3">
+            <div className="h-1.5 w-12 rounded-full bg-[var(--border-strong)]" />
+          </div>
+
+          {(title || subtitle) && (
+            <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-5 pb-3 pt-0.5">
+              <div className="min-w-0 pr-3">
+                {title && (
+                  <h3 className="truncate text-base font-semibold text-[var(--text-primary)]">
+                    {title}
+                  </h3>
+                )}
+                {subtitle && (
+                  <p className="truncate text-xs text-[var(--text-secondary)]">{subtitle}</p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--bg-elevated)] text-[var(--text-secondary)]"
+                aria-label="关闭"
+              >
+                <X size={18} />
+              </button>
+            </div>
+          )}
         </div>
 
-        {(title || subtitle) && (
-          <div className="flex shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-5 pb-3 pt-0.5">
-            <div className="min-w-0 pr-3">
-              {title && (
-                <h3 className="truncate text-base font-semibold text-[var(--text-primary)]">
-                  {title}
-                </h3>
-              )}
-              {subtitle && (
-                <p className="truncate text-xs text-[var(--text-secondary)]">{subtitle}</p>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={onClose}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--bg-elevated)] text-[var(--text-secondary)]"
-              aria-label="关闭"
-            >
-              <X size={18} />
-            </button>
-          </div>
-        )}
-
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-3 pb-[calc(env(safe-area-inset-bottom,16px)+28px)]">
+        <div
+          className={`min-h-0 flex-1 overflow-y-auto px-4 pt-3 ${
+            fullscreenOpen ? "pb-[calc(env(safe-area-inset-bottom,16px)+20px)]" : "pb-5"
+          }`}
+        >
           {children}
         </div>
       </div>

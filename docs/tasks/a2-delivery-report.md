@@ -2,7 +2,7 @@
 
 - **版本 / 阶段**：`Android A2（v0.2.0）` — 合并交付 **A2.1 首轮真机审查 5 项体验/稳定性修复（`BUG-019` + 存储目录方案 A）** 与 **A2.2 手机歌词工作室 / BYOK AI 原生前台服务 / 全屏触屏打点台**
 - **交付日期**：2026-12-29
-- **独立版本号**：`versionName: 0.2.0`、`versionCode: 2002`（包名 `com.honeystarlight.mobile`，与 `v0.1.0` / `v0.2.0-a2.1` / `build 2001` 同密钥签发，`versionCode` 严格递增支持直接无损覆盖升级）
+- **独立版本号**：`versionName: 0.2.0`、`versionCode: 2003`（包名 `com.honeystarlight.mobile`，与 `v0.1.0` / `v0.2.0-a2.1` / `build 2001` 同密钥签发，`versionCode` 严格递增支持直接无损覆盖升级）
 - **职责范围**：
   - **后端（零改动）**：阿里云维持 M5（`Alembic head = 0006`），复用 `GET /api/v1/lyrics/search` 等现成接口，**0 处后端改动**、无需重建或重启容器。
   - **PC 双端（零改动冻结）**：`frontend/apps/player/`（`v0.5.1`）与 `frontend/apps/admin/`（`v0.5.1`）**零改动**。
@@ -48,20 +48,20 @@
 - **对齐、同密钥签名与清单一览**：
   - **归档路径**：`release\android\v0.2.0\Honey-Starlight_android_v0.2.0-arm64.apk`
   - **包体大小**：`62.40 MB`（`65,433,454 bytes`，仅 `arm64-v8a` 单架构）
-  - **SHA-256**：`2FC8028DEEE8E165C991CD58BBCFDB0990CB945D75A0D553A8FB00E6FD14C374`
-  - **签名方案**：`v2 = true`、`v3 = true`（`Verifies`，与 `v0.1.0` / `v0.2.0-a2.1` 同密钥，`versionCode=2002` 可直接覆盖升级）
-  - **Manifest 核验**：`package=com.honeystarlight.mobile`、`versionCode=2002`、`versionName=0.2.0`、`native-code='arm64-v8a'`、`extractNativeLibs=true`、`usesCleartextTraffic=true`、`MobileAudioService (mediaPlayback)`、`MobileCrawlerService (dataSync)`、`MobileByokService (dataSync)`。
+  - **SHA-256**：`35D9F2DB62D8B3966F33FDAEBC1357F6EE79B8809D51503FD7D14E999941315B`
+  - **签名方案**：`v2 = true`、`v3 = true`（`Verifies`，与 `v0.1.0` / `v0.2.0-a2.1` 同密钥，`versionCode=2003` 可直接覆盖升级）
+  - **Manifest 核验**：`package=com.honeystarlight.mobile`、`versionCode=2003`、`versionName=0.2.0`、`native-code='arm64-v8a'`、`extractNativeLibs=true`、`usesCleartextTraffic=true`、`MobileAudioService (mediaPlayback)`、`MobileCrawlerService (dataSync)`、`MobileByokService (dataSync)`。
 
 ---
 
-## 3. v0.2.0 首轮实机审查修复（`BUG-020` / `build 2002`）与验收清单
+## 3. v0.2.0 首轮实机审查修复（`BUG-020` / `build 2003`）与验收清单
 - **已修复首轮实测发现的 5 项问题（`BUG-020`）**：
-  1. 移除 `CrawlerEngine.kt` 中触发 `youtubedl-android` 吞链接 Bug 的 `req.addOption("--proxy", "")`，恢复 B 站直连解析；
-  2. 将 `BottomSheet`、`MobileTapSyncOverlay`、`TierPosterModal`、`RangeReanchorModal` 全部通过 `createPortal(..., document.body)` 提升至 `z-[100]`/`z-[110]`，彻底解决底部按钮被播放栏遮挡的问题；
-  3. `BottomSheet` 顶部横杠改为可实际拖拽上拉展开（`92vh`）/ 下拉收起或关闭的交互手柄，并增大底部安全区留白；
+  1. 移除 `CrawlerEngine.kt` 中导致 `--proxy` 把 `--dump-json` 吃成代理域名的 `req.addOption("--proxy", "")`，恢复 B 站直连解析；
+  2. 将 `BottomSheet` 通过 `createPortal(..., document.body)` 渲染在 `z-[25]`（不盖住 `z-30` 播放栏与 4-Tab 栏），并动态将底边停靠在播放栏正上方（`136px` / `66px`），彻底消除底部按钮被播放栏遮挡（在全屏播放器内唤起时自动置顶 `z-[100]`）；全屏打点台/海报预览/区间重锚定保持全屏显示；
+  3. `BottomSheet` 顶部横杠与标题栏改为可实时拖拽上拉展开（最高 `92dvh` 安全区）/ 下拉收起或关闭的交互手柄；
   4. `CrawlStudioPage` 采集完成入库去重改为模块 + `sessionStorage` 持久化，重进采集页不再重复弹 Toast；
-  5. `MobileBridgePlugin.kt` 接入原生 `OnBackPressedCallback` 联动前端 LIFO 返回栈（[backHandler.ts](file:///e:/hachi%20player/frontend/apps/mobile/src/lib/backHandler.ts)），实现全页面左滑返回上一页/关闭弹窗、仅在根首页左滑才退出 App。
+  5. `MobileBridgePlugin.kt` 接入原生 `OnBackPressedCallback` 联动前端 LIFO 返回栈（[backHandler.ts](file:///e:/hachi%20player/frontend/apps/mobile/src/lib/backHandler.ts)），实现全页面（含 4 个主 Tab 切换历史）左滑返回上一页/关闭弹窗、仅在根首页无弹窗左滑才退出 App。
 
-- [ ] 直接覆盖安装 `Honey-Starlight_android_v0.2.0-arm64.apk`（设置页核对 `v0.2.0 (Android A2 · build 2002)`）；
+- [ ] 直接覆盖安装 `Honey-Starlight_android_v0.2.0-arm64.apk`（设置页核对 `v0.2.0 (Android A2 · build 2003)`）；
 - [ ] 验证 **B 站解析、弹窗防遮挡与上拉拖动、重进采集页不重复弹 Toast、全页面左滑返回**；
 - [ ] 验证 **VPN 切换自愈、方案 A 存储切换、BYOK AI 前台歌词生成、全屏触屏打点台与三轨歌词持久化播放**。

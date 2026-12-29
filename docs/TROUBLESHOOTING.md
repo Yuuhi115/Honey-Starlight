@@ -15,13 +15,13 @@
   3. **采集完成后划出页面再重进会重复弹出「已入库」成功 Toast**：除非点击「继续采集」重置，否则每次进页面都会再弹一次；
   4. **除首页外其他页面系统左滑返回直接退出整个 App**：必须点左上角小箭头才能返回，不符合安卓直觉。
 - **根本原因**：
-  1. **`youtubedl-android` 空参数陷阱**：`CrawlerEngine.applyCommonRequestOptions()` 对 B 站等国内站写了 `req.addOption("--proxy", "")`，但 `YoutubeDLRequest.buildCommand()` 会忽略空字符串值，导致实际传给 `yt-dlp` 的参数变成 `["--proxy", "https://www.bilibili.com/..."]`——B 站链接直接被当成代理地址吞掉；
+  1. **`youtubedl-android` 空参数陷阱**：`CrawlerEngine.applyCommonRequestOptions()` 对 B 站等国内站写了 `req.addOption("--proxy", "")`，反编译 `YoutubeDLOptions.buildOptions()` 确认其在参数长度 `<= 0` 时会跳过空值，导致实际传给 `yt-dlp` 的参数变成 `["--proxy", "--dump-json", "https://www.bilibili.com/..."]`——`--proxy` 把 `--dump-json` 当成代理服务器域名查 DNS，必报 `[Errno 7] No address associated with hostname`；
   2. **CSS 层叠上下文锁死**：`<main>` 带 `relative z-10`，而底部 `MiniPlayer + 4-Tab Nav` 在兄弟节点上为 `z-30`；写在页面组件内部的 `BottomSheet` / 弹窗虽然标了 `z-[90]`，却被锁在 `<main>` 的 `z-10` 内部，永远被 `z-30` 的播放栏遮盖；且 `BottomSheet` 顶部横杠只是静态装饰条，没有绑定拖拽手势；
   3. **组件卸载重置去重 Ref**：`CrawlStudioPage` 用组件内 `useRef` 记录已入库的 `taskId`，离开页面卸载后 `ref` 归零，重进页面轮询到 `stage === "done"` 再次触发入库 Toast；
   4. **未拦截原生返回分发器**：Tauri Android 单页应用使用 React 状态管理视图，未注册 `ComponentActivity.onBackPressedDispatcher`，导致任何页面边缘左滑都会直接退出 Activity。
-- **修复方案（已全部落地并重签 `v0.2.0 / versionCode=2002` 覆盖升级包）**：
+- **修复方案（已全部落地并重签 `v0.2.0 / versionCode=2003` 覆盖升级包）**：
   - `CrawlerEngine.kt`：国内站分支直接**不传** `--proxy` / `--cookies` / `ejs:github`（彻底移除 `req.addOption("--proxy", "")`）；
-  - `BottomSheet.tsx`、`MobileTapSyncOverlay.tsx`、`TierPosterModal.tsx`、`RangeReanchorModal`：全部改为 `createPortal(..., document.body)` 提升至 `z-[100]` / `z-[110]`，彻底脱离 `<main z-10>`；`BottomSheet` 顶部横杠接入真实 `PointerEvent` 上拉展开至 `92vh` / 下拉收起或关闭手势，并增加底部安全区留白；
+  - `BottomSheet.tsx`：改为 `createPortal(..., document.body)` 渲染于 `z-[25]`（位于 `z-30` 底部播放栏与 4-Tab 栏之下，**绝不盖住播放栏**），并根据是否有播放曲目动态预留底部停靠边距（`136px` / `66px`），让弹窗本体和全部底部按钮完整落在播放栏正上方；顶部横杠与标题栏接入真实 `PointerEvent` 上拉展开（最高 `92dvh` 安全区）与下拉收起/关闭手势；在全屏播放器内唤起时自动升至 `z-[100]` 贴底显示；`MobileTapSyncOverlay`、`TierPosterModal`、`RangeReanchorModal` 保持 `Portal` 全屏显示；
   - `CrawlStudioPage.tsx`：已入库 `taskId` 去重改为模块级变量 + `sessionStorage` 持久化；
   - `MobileBridgePlugin.kt` + `src/lib/backHandler.ts` + `App.tsx` / `BottomSheet` / `FullscreenPlayer` / `MobileTapSyncOverlay` / `CrawlStudioPage` / `LibraryPage`：原生注册 `OnBackPressedCallback` 桥接前端 LIFO 返回栈，按「弹窗/打点台 → 全屏播放器 → 页内子视图/步骤 → 页面导航历史栈 → 根首页退出 App」逐级返回。
 - **防复发规范**：
