@@ -1,6 +1,6 @@
 # Honey & Starlight — 前后端接口契约（API_CONTRACT）
 
-- **文档版本**：v1.6（对应产品 `v0.5.0` / M5 规划锁版）
+- **文档版本**：v1.7（对应产品 `PC v0.5.2 / Android v0.4.1 / M5.2` 邮箱验证码认证与管理端 SMTP 配置锁版）
 - **接口前缀**：`/api/v1`（健康检查 `/api/v1/health` 与引导配置 `/api/v1/config/bootstrap` 公开，其余除登录/注册外均需鉴权）
 - **通信协议**：HTTP/JSON（`Content-Type: application/json; charset=utf-8`），文件上传使用 `multipart/form-data`，时间格式统一 ISO 8601 UTC（如 `2026-12-17T00:00:00Z`），主键统一使用 `UUID` 字符串（或明确指定的短 ID）。
 - **里程碑标注**：每个模块明确标注 `[M1]` / `[M2]` / `[M3]` / `[M4]` / `[M5]`，严格按阶段实现与验收。
@@ -33,14 +33,16 @@
 ### 1.2 通用错误码
 | HTTP | `error.code` | 说明 |
 | :--- | :--- | :--- |
-| 400 | `VALIDATION_ERROR` | 参数校验失败 / 格式错误 |
+| 400 | `VALIDATION_ERROR` / `EMAIL_CODE_INVALID` | 参数校验失败 / 格式错误 / 邮箱验证码无效、过期或输错次数过多 |
 | 401 | `UNAUTHORIZED` / `TOKEN_EXPIRED` | 未登录或 Access Token 过期 |
 | 403 | `FORBIDDEN` / `USER_BANNED` / `ADMIN_REQUIRED` | 权限不足、账号封禁或非管理员调用管理接口 |
-| 404 | `NOT_FOUND` | 资源不存在或曲目未上架 |
+| 404 | `NOT_FOUND` / `USER_NOT_FOUND` | 资源不存在、曲目未上架或邮箱未注册 |
 | 409 | `CONFLICT` / `EMAIL_EXISTS` / `INVITE_CODE_INVALID` | 唯一键冲突或邀请码不可用 |
 | 413 | `PAYLOAD_TOO_LARGE` | 上传音频/图片超出限制 |
-| 429 | `RATE_LIMITED` | 触发 Redis 限流 |
+| 429 | `RATE_LIMITED` / `EMAIL_CODE_COOLDOWN` | 触发 Redis 限流或验证码 60 秒冷却 |
 | 500 | `INTERNAL_ERROR` | 服务端内部错误 |
+| 502 | `EMAIL_SEND_FAILED` | 上游 SMTP 邮件发送失败 |
+| 503 | `EMAIL_SERVICE_DISABLED` | 管理员尚未配置并开启邮箱验证码服务 |
 
 ### 1.3 鉴权与媒体签名机制
 1. **常规接口**：`Authorization: Bearer <access_token>`（Access Token 默认 30 分钟，Refresh Token 默认 30 天，Refresh 轮换并记录于 Redis 支持注销失效）。
@@ -58,15 +60,48 @@
 用于客户端登录页「测试服务器连通性」及容器健康检查。
 - **200 响应**：`{ "status": "ok", "app": "honey-starlight", "version": "1.0.0", "server_time": "2026-12-17T00:00:00Z" }`
 
-### `POST /api/v1/auth/register`（公开，Redis 限流）
+### `POST /api/v1/auth/email-code/send`（公开，防刷限流，`[M5.2]`）
+按业务场景向指定邮箱发送 6 位数字验证码（有效期 10 分钟，Redis/Memory 仅存 SHA-256 摘要，输错 5 次立即作废）。
+- **请求体**：
+  ```json
+  {
+    "email": "fan@example.com",
+    "purpose": "register",
+    "invite_code": "HACHI-8K2P9Q"
+  }
+  ```
+  - `purpose`: `"register" | "login" | "reset_password"`
+  - `invite_code`: 仅 `purpose == "register"` 时必填，其余场景可省略或为 `null`。
+- **前置校验与防刷（先校验再发信，保护 163 SMTP 额度）**：
+  1. 若管理端未开启邮箱验证码服务（`email_verification_enabled == false`）→ `503 EMAIL_SERVICE_DISABLED`；
+  2. 限流：同一 `purpose + email` 60 秒冷却（`429 EMAIL_CODE_COOLDOWN`，附 `Retry-After`）、同一邮箱 24 小时上限 10 次（`429 RATE_LIMITED`）、同一 IP 每小时上限 20 次（`429 RATE_LIMITED`）；
+  3. `purpose == "register"`：必须传入有效可用邀请码（否则 `409 INVITE_CODE_INVALID`）且邮箱未注册（否则 `409 EMAIL_EXISTS`）；
+  4. `purpose == "login"` / `"reset_password"`：邮箱必须已注册（否则 `404 USER_NOT_FOUND`）且账号未封禁（否则 `403 USER_BANNED`）；
+  5. 若 SMTP 发送失败，立即回滚该次验证码与冷却锁并返回 `502 EMAIL_SEND_FAILED`。
+- **200 响应**：`{ "sent": true, "expires_in_sec": 600, "cooldown_sec": 60 }`
+
+### `POST /api/v1/auth/register`（公开，Redis 限流，`[M1 / M5.2]`）
 凭管理员生成的邀请码注册普通用户账号。
-- **请求体**：`{ "invite_code": "HACHI-8K2P9Q", "email": "fan@example.com", "password": "Password123!", "nickname": "星夜听众" }`
+- **请求体**：`{ "invite_code": "HACHI-8K2P9Q", "email": "fan@example.com", "password": "Password123!", "nickname": "星夜听众", "verification_code": "123456" }`
+  - `verification_code`：当 `email_verification_enabled == true` 时**强制必填**并校验 `purpose == "register"` 验证码（失败返回 `400 EMAIL_CODE_INVALID`）；当 `email_verification_enabled == false` 时允许省略或为 `null`，平滑兼容管理端尚未配置 SMTP 的过渡期。
 - **201 响应**：`{ "user": UserProfile, "access_token": "...", "refresh_token": "...", "media_ticket": "..." }`
 
 ### `POST /api/v1/auth/login`（公开，Redis 限流）
 - **请求体**：`{ "email": "admin@example.com", "password": "Password123!" }`
 - **200 响应**：`{ "user": UserProfile, "access_token": "...", "refresh_token": "...", "media_ticket": "..." }`
 - `UserProfile` 字段：`{ "id": "uuid", "email": "str", "nickname": "str", "role": "user" | "admin", "status": "active" | "banned", "created_at": "iso8601" }`
+
+### `POST /api/v1/auth/login-code`（公开，Redis 限流，`[M5.2]`）
+使用邮箱 + 6 位验证码免密登录（PC 用户端与 Android 用户端通用）。
+- **请求体**：`{ "email": "fan@example.com", "verification_code": "123456" }`
+- **逻辑**：未开启邮件服务返回 `503 EMAIL_SERVICE_DISABLED`；校验 `purpose == "login"` 验证码与账号活跃状态（封禁返回 `403 USER_BANNED`）；成功后核销验证码并签发全套 Token。
+- **200 响应**：`{ "user": UserProfile, "access_token": "...", "refresh_token": "...", "media_ticket": "..." }`
+
+### `POST /api/v1/auth/password/reset`（公开，Redis 限流，`[M5.2]`）
+忘记密码后通过邮箱验证码重置密码。
+- **请求体**：`{ "email": "fan@example.com", "verification_code": "123456", "new_password": "NewPassword123!" }`
+- **逻辑**：未开启邮件服务返回 `503 EMAIL_SERVICE_DISABLED`；校验 `purpose == "reset_password"` 验证码与账号活跃状态；更新 Argon2 密码哈希、**吊销该用户全部现有 Refresh Token**、核销验证码。
+- **204 No Content**
 
 ### `POST /api/v1/auth/refresh`
 - **请求体**：`{ "refresh_token": "..." }`
@@ -225,7 +260,7 @@
 ```
 
 ### 接口清单
-- `GET /api/v1/config/bootstrap`（`[M4.2]`，**公开无需鉴权**）：用户端冷启动热迁移引导接口，不暴露任何隐私字段，仅返回 `{ "client_server_url": "http://..." | null, "updated_at": "iso8601" | null }`。用户端启动时静默请求当前服务器的该接口，若返回非空新地址且对新地址探测 `GET /api/v1/health` 成功，则自动持久化切换至新地址。
+- `GET /api/v1/config/bootstrap`（`[M4.2 / M5.2]`，**公开无需鉴权**）：用户端冷启动热迁移与认证能力引导接口，不暴露任何隐私字段，返回 `{ "client_server_url": "http://..." | null, "email_verification_enabled": true | false, "updated_at": "iso8601" | null }`。用户端启动时静默请求当前服务器的该接口，若返回非空新地址且对新地址探测 `GET /api/v1/health` 成功，则自动持久化切换至新地址；同时根据 `email_verification_enabled` 告知登录/注册页邮件验证码服务状态。
 - `GET /api/v1/config/client-theme`（需鉴权）：用户端与管理员端拉取当前生效主题、背景与 `client_server_url` 配置。图片 URL 为相对路径 `/api/v1/media/assets/...`（或 `null` 表示回退默认渐变），前端渲染时附加 `?ticket=<media_ticket>`。
 - `PUT /api/v1/admin/config/client-theme`（仅管理员）：更新文案、`hero_image_url`、`hero_overlay_color`（`"dark" | "cream"`，默认 `"dark"`）、`hero_overlay_opacity`（`0.0~0.9`，默认 `0.45`）、`backdrop_image_dark_url`、`backdrop_image_light_url`（图片均可传 `null` 清空恢复默认）、模糊度（`0~40`）、透明度（`0.0~0.9`）、深/浅模式强调色，以及 `client_server_url`（`[M4.2]`，可传 `null` 或空串清空；非空时必须为合法 `http://` 或 `https://` URL 且含有效主机名，≤ 255 字符，后端自动去除首尾空白及末尾多余斜杠 `/`）。
 - `POST /api/v1/admin/assets/upload`（仅管理员，`multipart/form-data`）：
@@ -395,6 +430,30 @@
 - `GET /api/v1/admin/users?page=1&q=`：查看注册用户列表。
 - `PATCH /api/v1/admin/users/{user_id}/status`：`{ "status": "active" | "banned" }`（禁止封禁自己；封禁后立即在 Redis 中作废该用户 Refresh Token）。
 - `GET /api/v1/admin/system/stats`：返回曲目总数（草稿/已上架）、专辑数、用户数、音频与图片总磁盘占用（字节），并附带 M3 治理统计字段：`comment_count`、`pending_report_count`、`rated_track_count`、`total_rating_entries`、`active_rater_count`。
+
+### 8.4 发信邮箱（SMTP）配置与测试发信 `[M5.2]`
+> 单例配置表 `smtp_config`（`id = 1`，Alembic 迁移 `0007`）；SMTP 授权码使用 `Fernet`（密钥基于 `SHA-256(JWT_SECRET + ":smtp-config-v1")` 派生，零 `.env` 变更）加密落盘，**绝不向前端回显明文或密文**。默认兼容 163 邮箱 SSL 465 端口（规避阿里云 25 端口封禁），`From` 头默认使用 `username` 规避 163 `553` 退信。
+- `GET /api/v1/admin/config/smtp`：返回当前发信配置（不含密码）：
+  ```json
+  {
+    "enabled": false,
+    "host": "smtp.163.com",
+    "port": 465,
+    "security": "ssl",
+    "username": "xxx@163.com",
+    "has_password": true,
+    "from_name": "Honey & Starlight",
+    "from_email": "xxx@163.com",
+    "is_ready": true,
+    "updated_at": "2026-12-29T16:00:00Z"
+  }
+  ```
+- `PUT /api/v1/admin/config/smtp`：更新 SMTP 配置；请求体支持 `{ "enabled", "host", "port", "security": "ssl" | "starttls" | "none", "username", "password", "clear_password", "from_name", "from_email" }`。
+  - 若 `password` 未传/为空且 `clear_password` 不为 `true`，保留已有加密授权码；
+  - 若 `clear_password == true`，清空已存授权码并自动将 `enabled` 置为 `false`；
+  - 若请求将 `enabled` 设为 `true` 但 `host` / `username` / 授权码任一缺失，返回 `400 VALIDATION_ERROR`。
+- `POST /api/v1/admin/config/smtp/test`：请求体 `{ "to_email": "target@example.com" }`，使用当前已保存 SMTP 配置发送测试邮件。
+  - 配置不完整返回 `400 VALIDATION_ERROR`；发信成功返回 `200 { "ok": true, "message": "测试邮件已发送至 target@example.com" }`；发信失败返回 `502 EMAIL_SEND_FAILED` 并附可读诊断信息（不含授权码）。
 
 ---
 

@@ -10,11 +10,12 @@ from sqlalchemy import or_, select
 from .dependencies import Admin, AppSettings, CurrentUser, DB
 from .db import upsert_insert
 from .errors import APIError
+from .mailer import verification_enabled
 from .media import (
     ASSET_URL_PREFIX, COVER_LIMIT, THEME_ASSET_DIRECTORIES, asset_url, commit_storage,
     image_asset, media_stage, save_cover, save_theme_image, uploaded_form,
 )
-from .models import Album, ClientThemeConfig, Track, utc_timestamp, utcnow
+from .models import Album, ClientThemeConfig, SmtpConfig, Track, utc_timestamp, utcnow
 from .schemas import AssetKind, ThemeUpdate
 
 router = APIRouter(tags=["theme"])
@@ -84,13 +85,15 @@ def unreferenced_theme_images(db: DB, root: Path, paths: set[str]) -> list[str]:
 
 
 @router.get("/config/bootstrap")
-def get_bootstrap(db: DB):
+def get_bootstrap(db: DB, settings: AppSettings):
     row = db.execute(select(
         ClientThemeConfig.client_server_url, ClientThemeConfig.updated_at
     ).where(ClientThemeConfig.id == THEME_ID)).one_or_none()
-    if row is None:
-        return {"client_server_url": None, "updated_at": None}
-    return {"client_server_url": row.client_server_url, "updated_at": utc_timestamp(row.updated_at)}
+    return {
+        "client_server_url": row.client_server_url if row else None,
+        "email_verification_enabled": verification_enabled(db.get(SmtpConfig, 1), settings),
+        "updated_at": utc_timestamp(row.updated_at) if row else None,
+    }
 
 
 @router.get("/config/client-theme")

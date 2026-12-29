@@ -7,8 +7,9 @@ from sqlalchemy import inspect
 
 from app.db import database_engine
 from app.main import create_app
-from app.models import PlaylistTrack, Track, TrackAlias
-from conftest import API, add_album, headers, login, make_invite, migration_config, register
+from app.models import InviteCode, PlaylistTrack, Track, TrackAlias, User
+from app.security import hash_password
+from conftest import API, add_album, headers, login, make_invite, migration_config
 
 
 def test_upgrade_0001_preserves_all_m1_tables_and_records(settings):
@@ -18,7 +19,13 @@ def test_upgrade_0001_preserves_all_m1_tables_and_records(settings):
             command.upgrade(migration_config(conn), "0001")
         with TestClient(create_app(settings, engine=engine)) as client:
             admin = login(client).json()
-            user = register(client, make_invite(client, admin)).json()
+            # The current registration route requires smtp_config, absent in the M1 schema.
+            invite = make_invite(client, admin)
+            with client.app.state.sessions() as db:
+                db.add(User(email="fan@example.com", nickname="Fan", password_hash=hash_password("test-pass")))
+                db.get(InviteCode, UUID(invite["id"])).used_count = 1
+                db.commit()
+            user = login(client, "fan@example.com", "test-pass").json()
             album = add_album(client, admin)
             # Seed old rows without requesting summaries that now require the M3 tables.
             with client.app.state.sessions() as db:

@@ -1,8 +1,8 @@
 # 项目断点状态（SESSION_STATE）
 
-- **最后更新**：2026-12-29 23:16
-- **当前阶段**：`Android A4 正式版（v0.4.0 / versionCode=4000，B 站内嵌搜索 + 账号登录 + 收藏夹/合集多选串行批量采集 + 分享口令与系统分享接收）编译签名与归档完成，待用户覆盖安装统一实测（A4 + A2 留测的 BYOK AI 与触屏打点台）`（PC 双端 `v0.5.1` 严格冻结，后端零改动）
-- **当前状态**：`阿里云 M5 后端（Alembic head = 0006）在线稳定运行，A1–A4 零后端改动；正式包 release\android\v0.4.0\Honey-Starlight_android_v0.4.0-arm64.apk（62.50 MB，versionCode=4000，v2/v3 同密钥验签通过）及 docs/tasks/a4-delivery-report.md 已落盘`
+- **最后更新**：2026-12-30 00:25
+- **当前阶段**：`M5.2 全栈邮箱验证码认证与管理端 SMTP 配置（PC v0.5.2 + Android v0.4.1 + 后端 Alembic 0007，Gemini × Codex 双模型协作）开发、测试与三端打包归档完成，待阿里云上线与实测`
+- **当前状态**：`后端全量 pytest 170 passed / 0 failed，全仓 typecheck 0 errors；已归档 release\v0.5.2\（管理端+用户端绿色版/安装包）、release\android\v0.4.1\Honey-Starlight_android_v0.4.1-arm64.apk（versionCode=4010，同密钥 v2/v3 验签通过）及 deploy_tar_gz\hachi-m5.2-deploy.tar.gz`
 
 ## 1. 关键入口索引（防幻觉精准定位，勿盲扫全仓）
 - 设计文档：[PRD.md](file:///e:/hachi%20player/docs/PRD.md)、[UI_SPEC.md](file:///e:/hachi%20player/docs/UI_SPEC.md)（已升级至 `v1.7`，锁定 Android A1–A3 规划与移动端交互规范）、[ANDROID_ARCHITECTURE.md](file:///e:/hachi%20player/docs/ANDROID_ARCHITECTURE.md)（已升级至 `v1.2`，锁定 A2.1 审查 5 项修复、方案 A 存储目录与 VPN 切换网络自愈设计）、[API_CONTRACT.md](file:///e:/hachi%20player/docs/API_CONTRACT.md)（`v1.6`，后端零改动直接复用）
@@ -22,7 +22,7 @@
   - 增量迁移：`0001` → `0002` → `0003` → `0004` → `0005` → `0006`（当前 `head = 0006`，`0006_m5_lyrics_ai_byok.py` 扩展 `track_lyrics.source` 支持 `'ai_byok'` 并放开全类型曲目歌词读写）
   - M4 / M4.2 / M5 接口：`GET /api/v1/lyrics/search`（只读限流代理）、`GET /api/v1/config/bootstrap`（公开热迁移引导）、全类型曲目 `PUT/GET` 歌词与 `ai_byok` 来源标签
   - 后端测试：`backend/tests/`（**142 passed, 0 failed**，含 M5 4 例新测试）
-- **Codex 活跃 `session_id`**：`01a27fdc-a067-7353-aa2f-2217e6322232`（见 `docs/.codex-checkpoint.json`）
+- **Codex 活跃 `session_id`**：`01a2c286-5865-7bd1-8e43-17abc93131ea`（M5.2 邮箱验证码与 SMTP 后端开发会话，见 `docs/.codex-checkpoint.json`）
 
 ## 2. 已完成且已验收（Verified）
 - [x] **M1 全量交付与阿里云 2C2G 上线**
@@ -77,7 +77,11 @@
   - 升级 `MobileCrawlerService.kt` 新增 `batch` 串行批量采集队列（并发=1、随机 2~4 秒礼貌间隔、单首即时清扫临时文件、单首容错跳过与 `412/-352` 自动熔断保护、自动创建或去重追加同名本地歌单）；
   - 落地 B 站分享口令自动提取（`【标题】https://b23.tv/...` / 裸 BV 号）与 Android 系统 `ACTION_SEND` 分享菜单接收（`ShareReceiveActivity.kt`）；
   - 产出 `release\android\v0.4.0\Honey-Starlight_android_v0.4.0-arm64.apk`（`62.50 MB`，`versionCode=4000`，v2/v3 同密钥验签通过，`SHA-256: BB058464EDCF98F1F6FC2B03E515E36E91EDFAA9FC929CF714CB2476F79AA3AB`），落盘 `docs/tasks/a4-delivery-report.md`。
-- [ ] **待用户覆盖安装 Android `v0.4.0` 完成统一实测（A4 B 站搜索/登录/收藏夹批量采集/系统分享 + A2 留测的 BYOK AI 三轨生成与全屏触屏打点台）**。
+- [x] **M5.2（PC `v0.5.2` + Android `v0.4.1` + 后端 `Alembic 0007`）双模型开发、测试与打包归档完成（2026-12-30）**：
+  - 后端（Codex `session_id: 01a2c286-5865-7bd1-8e43-17abc93131ea`）：`0007_email_smtp_config.py` 新增单例 `smtp_config` 表，`mailer.py` 实现 Fernet 加密存储（零 `.env` 变更）与 163 SSL 465 防退信发信，`sessions.py` 扩展 Redis Lua 原子验证码/冷却/5 次作废/防重放与 IP/邮箱频控，补齐 `email-code/send`、`register` 验证码校验、`login-code`、`password/reset`、`/config/bootstrap` 能力标识与 `/admin/config/smtp` 读写及测试发信接口；独立复跑 `pytest` **170 passed, 0 failed**；
+  - 前端（Gemini）：共享包新增类型；PC 管理端新增独立「邮件服务」页（163/QQ/自定义预设、总开关、授权码不回显、测试发信）；PC 用户端与 Android 用户端同步上线密码/验证码双模式登录、邀请码+邮箱验证码注册与忘记密码重置；
+  - 产出 `release\v0.5.2\` 三份 Windows 产物、`release\android\v0.4.1\Honey-Starlight_android_v0.4.1-arm64.apk`（`62.50 MB`，`versionCode=4010`）与 `deploy_tar_gz\hachi-m5.2-deploy.tar.gz`（`78.5 KB`），落盘 `docs/tasks/m5.2-delivery-report.md`。
+- [ ] **待阿里云部署 `hachi-m5.2-deploy.tar.gz` 并完成 M5.2 + Android A4 联合实测**。
 
 ## 4. 下一步唯一优先动作（Next Action）
-1. 等待用户覆盖安装 `release\android\v0.4.0\Honey-Starlight_android_v0.4.0-arm64.apk` 完成统一真机验收（含 A4 全部新功能与 A2 留待统一测的两项歌词工作室功能）。
+1. 等待用户确认并部署 `deploy_tar_gz\hachi-m5.2-deploy.tar.gz` 至阿里云容器（自动跑 `0007` 迁移），随后在 PC 管理端 `v0.5.2` 配置 163 SMTP 授权码、测试发信并开启开关，使用 PC `v0.5.2` 与 Android `v0.4.1` 联合实测。

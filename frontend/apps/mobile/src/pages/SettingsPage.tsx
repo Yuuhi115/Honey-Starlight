@@ -43,7 +43,7 @@ interface SettingsPageProps {
   onOpenFloatingLyrics: () => void;
 }
 
-const APP_VERSION = "v0.4.0 (build 4000)";
+const APP_VERSION = "v0.4.1 (build 4010)";
 
 function formatMb(bytes: number): string {
   if (!bytes || bytes <= 0) return "0.0 MB";

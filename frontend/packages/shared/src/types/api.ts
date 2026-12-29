@@ -223,7 +223,48 @@ export interface ClientThemeConfig {
 
 export interface ClientBootstrapConfig {
   client_server_url: string | null;
+  email_verification_enabled?: boolean;
   updated_at: string | null;
+}
+
+export type EmailCodePurpose = "register" | "login" | "reset_password";
+
+export interface EmailCodeSendResponse {
+  sent: boolean;
+  expires_in_sec: number;
+  cooldown_sec: number;
+}
+
+export type SmtpSecurityMode = "ssl" | "starttls" | "none";
+
+export interface SmtpConfigResponse {
+  enabled: boolean;
+  host: string;
+  port: number;
+  security: SmtpSecurityMode;
+  username: string | null;
+  has_password: boolean;
+  from_name: string;
+  from_email: string | null;
+  is_ready: boolean;
+  updated_at: string | null;
+}
+
+export interface SmtpConfigUpdatePayload {
+  enabled?: boolean;
+  host?: string;
+  port?: number;
+  security?: SmtpSecurityMode;
+  username?: string | null;
+  password?: string | null;
+  clear_password?: boolean;
+  from_name?: string;
+  from_email?: string | null;
+}
+
+export interface SmtpTestResponse {
+  ok: boolean;
+  message: string;
 }
 
 export type AssetUploadKind =

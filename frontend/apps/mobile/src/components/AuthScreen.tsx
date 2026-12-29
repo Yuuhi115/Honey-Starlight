@@ -1,19 +1,43 @@
-import React, { useState } from "react";
-import { ApiClientError } from "@honey-starlight/shared";
-import { Eye, EyeOff, RefreshCw, Sparkles, Wifi } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { ApiClientError, type EmailCodePurpose } from "@honey-starlight/shared";
+import { ArrowLeft, Eye, EyeOff, RefreshCw, Sparkles, Wifi } from "lucide-react";
 import { useAuth } from "../state/AuthContext";
 import { useToast } from "../state/ToastContext";
 
+type AuthMode = "login" | "register" | "reset";
+type LoginMethod = "password" | "code";
+
 export const AuthScreen: React.FC = () => {
-  const { api, serverUrl, setServerUrl, resetServerUrl, login, register } = useAuth();
+  const {
+    api,
+    serverUrl,
+    setServerUrl,
+    resetServerUrl,
+    emailVerificationEnabled,
+    login,
+    loginWithCode,
+    sendEmailCode,
+    resetPassword,
+    register,
+  } = useAuth();
   const { notify } = useToast();
 
-  const [mode, setMode] = useState<"login" | "register">("login");
+  const [mode, setMode] = useState<AuthMode>("login");
+  const [loginMethod, setLoginMethod] = useState<LoginMethod>("password");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [nickname, setNickname] = useState("");
   const [inviteCode, setInviteCode] = useState("");
+  const [verificationCode, setVerificationCode] = useState("");
   const [showPwd, setShowPwd] = useState(false);
+
+  const [cooldowns, setCooldowns] = useState<Record<EmailCodePurpose, number>>({
+    register: 0,
+    login: 0,
+    reset_password: 0,
+  });
+  const [sendingCode, setSendingCode] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isNetworkErr, setIsNetworkErr] = useState(false);
@@ -23,6 +47,32 @@ export const AuthScreen: React.FC = () => {
   const [escapeOpen, setEscapeOpen] = useState(false);
   const [draftUrl, setDraftUrl] = useState(serverUrl);
   const [testingUrl, setTestingUrl] = useState(false);
+
+  useEffect(() => {
+    const hasActive =
+      cooldowns.register > 0 || cooldowns.login > 0 || cooldowns.reset_password > 0;
+    if (!hasActive) return;
+    const timer = window.setInterval(() => {
+      setCooldowns((prev) => ({
+        register: Math.max(0, prev.register - 1),
+        login: Math.max(0, prev.login - 1),
+        reset_password: Math.max(0, prev.reset_password - 1),
+      }));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [cooldowns.register > 0, cooldowns.login > 0, cooldowns.reset_password > 0]);
+
+  const currentPurpose: EmailCodePurpose =
+    mode === "register" ? "register" : mode === "reset" ? "reset_password" : "login";
+  const currentCooldown = cooldowns[currentPurpose];
+  const emailCodeRequiredOnRegister = emailVerificationEnabled !== false;
+
+  const switchMode = (next: AuthMode) => {
+    setMode(next);
+    setErrorMsg(null);
+    setVerificationCode("");
+    setConfirmPassword("");
+  };
 
   const handleLogoTap = () => {
     const next = logoTapCount + 1;
@@ -35,23 +85,95 @@ export const AuthScreen: React.FC = () => {
     }
   };
 
+  const handleSendCode = async (purpose: EmailCodePurpose) => {
+    setErrorMsg(null);
+    setIsNetworkErr(false);
+    const cleanEmail = email.trim();
+    if (!cleanEmail || !cleanEmail.includes("@")) {
+      setErrorMsg("请先输入有效的邮箱地址");
+      return;
+    }
+    if (purpose === "register" && !inviteCode.trim()) {
+      setErrorMsg("请先输入邀请码后再获取注册验证码");
+      return;
+    }
+    setSendingCode(true);
+    try {
+      const res = await sendEmailCode({
+        email: cleanEmail,
+        purpose,
+        invite_code: purpose === "register" ? inviteCode.trim() : undefined,
+      });
+      setCooldowns((prev) => ({ ...prev, [purpose]: res.cooldown_sec || 60 }));
+      notify("验证码已发送至邮箱（10 分钟内有效，未收到请检查垃圾箱）", "success");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "发送验证码失败";
+      setErrorMsg(msg);
+      if (err instanceof ApiClientError && err.status === 0) {
+        setIsNetworkErr(true);
+      }
+      notify(msg, "error");
+    } finally {
+      setSendingCode(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
     setIsNetworkErr(false);
+
+    if (mode === "reset") {
+      if (password !== confirmPassword) {
+        setErrorMsg("两次输入的新密码不一致");
+        return;
+      }
+      if (verificationCode.trim().length !== 6) {
+        setErrorMsg("请输入 6 位邮箱验证码");
+        return;
+      }
+    } else if (mode === "login" && loginMethod === "code") {
+      if (verificationCode.trim().length !== 6) {
+        setErrorMsg("请输入 6 位邮箱验证码");
+        return;
+      }
+    } else if (mode === "register" && emailCodeRequiredOnRegister) {
+      if (verificationCode.trim().length !== 6) {
+        setErrorMsg("请输入 6 位邮箱验证码");
+        return;
+      }
+    }
+
     setSubmitting(true);
     try {
       if (mode === "login") {
-        await login(email.trim(), password);
+        if (loginMethod === "password") {
+          await login(email.trim(), password);
+        } else {
+          await loginWithCode(email.trim(), verificationCode.trim());
+        }
         notify("欢迎回来 ♪", "success");
-      } else {
+      } else if (mode === "register") {
         await register({
           invite_code: inviteCode.trim(),
           email: email.trim(),
           password,
           nickname: nickname.trim(),
+          verification_code: verificationCode.trim() || undefined,
         });
         notify("注册成功，欢迎来到 Honey & Starlight ♪", "success");
+      } else {
+        await resetPassword({
+          email: email.trim(),
+          verification_code: verificationCode.trim(),
+          new_password: password,
+        });
+        notify("密码重置成功，请使用新密码登录", "success");
+        setPassword("");
+        setConfirmPassword("");
+        setVerificationCode("");
+        setMode("login");
+        setLoginMethod("password");
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : "操作失败";
@@ -80,10 +202,38 @@ export const AuthScreen: React.FC = () => {
     }
   };
 
+  const renderCodeField = (purpose: EmailCodePurpose, required: boolean) => (
+    <div>
+      <div className="mb-1 flex items-center justify-between text-xs font-medium text-[var(--text-secondary)]">
+        <label>邮箱验证码</label>
+        {!required && <span className="text-[11px] opacity-80">可选</span>}
+      </div>
+      <div className="flex gap-2">
+        <input
+          type="text"
+          inputMode="numeric"
+          maxLength={6}
+          required={required}
+          value={verificationCode}
+          onChange={(e) => setVerificationCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+          placeholder="6 位数字验证码"
+          className="h-12 min-w-0 flex-1 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-solid)] px-4 text-sm tracking-widest text-[var(--text-primary)] outline-none placeholder:tracking-normal focus:border-[var(--accent-honey)]"
+        />
+        <button
+          type="button"
+          disabled={sendingCode || currentCooldown > 0}
+          onClick={() => void handleSendCode(purpose)}
+          className="h-12 shrink-0 rounded-2xl border border-[var(--accent-honey)]/50 bg-[var(--accent-honey-soft)] px-3.5 text-xs font-semibold text-[var(--accent-honey)] active:scale-[0.98] disabled:opacity-50"
+        >
+          {sendingCode ? "发送中..." : currentCooldown > 0 ? `${currentCooldown}s` : "获取验证码"}
+        </button>
+      </div>
+    </div>
+  );
+
   return (
     <div className="hs-mobile-canvas-light safe-pt safe-pb flex min-h-full w-full flex-col justify-center overflow-y-auto px-5 py-8">
       <div className="mx-auto w-full max-w-sm space-y-6">
-        {/* Brand Header */}
         <div className="flex flex-col items-center text-center">
           <button
             type="button"
@@ -101,38 +251,77 @@ export const AuthScreen: React.FC = () => {
           </p>
         </div>
 
-        {/* Auth Card */}
         <div className="hs-glass rounded-[28px] p-5 shadow-xl">
-          <div className="mb-5 flex rounded-2xl bg-[var(--bg-elevated)] p-1 text-sm font-medium">
-            <button
-              type="button"
-              onClick={() => {
-                setMode("login");
-                setErrorMsg(null);
-              }}
-              className={`min-h-[42px] flex-1 rounded-xl transition ${
-                mode === "login"
-                  ? "bg-[var(--bg-surface-solid)] text-[var(--text-primary)] shadow-sm"
-                  : "text-[var(--text-secondary)]"
-              }`}
-            >
-              账号登录
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMode("register");
-                setErrorMsg(null);
-              }}
-              className={`min-h-[42px] flex-1 rounded-xl transition ${
-                mode === "register"
-                  ? "bg-[var(--bg-surface-solid)] text-[var(--text-primary)] shadow-sm"
-                  : "text-[var(--text-secondary)]"
-              }`}
-            >
-              邀请码注册
-            </button>
-          </div>
+          {mode === "reset" ? (
+            <div className="mb-4 flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => switchMode("login")}
+                className="inline-flex min-h-[36px] items-center gap-1 text-xs font-medium text-[var(--text-secondary)] active:opacity-70"
+              >
+                <ArrowLeft size={15} /> 返回登录
+              </button>
+              <span className="text-sm font-semibold text-[var(--text-primary)]">忘记密码</span>
+            </div>
+          ) : (
+            <div className="mb-4 flex rounded-2xl bg-[var(--bg-elevated)] p-1 text-sm font-medium">
+              <button
+                type="button"
+                onClick={() => switchMode("login")}
+                className={`min-h-[42px] flex-1 rounded-xl transition ${
+                  mode === "login"
+                    ? "bg-[var(--bg-surface-solid)] text-[var(--text-primary)] shadow-sm"
+                    : "text-[var(--text-secondary)]"
+                }`}
+              >
+                账号登录
+              </button>
+              <button
+                type="button"
+                onClick={() => switchMode("register")}
+                className={`min-h-[42px] flex-1 rounded-xl transition ${
+                  mode === "register"
+                    ? "bg-[var(--bg-surface-solid)] text-[var(--text-primary)] shadow-sm"
+                    : "text-[var(--text-secondary)]"
+                }`}
+              >
+                邀请码注册
+              </button>
+            </div>
+          )}
+
+          {mode === "login" && (
+            <div className="mb-4 flex items-center justify-center gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  setLoginMethod("password");
+                  setErrorMsg(null);
+                }}
+                className={`min-h-[34px] rounded-xl px-3.5 font-medium transition ${
+                  loginMethod === "password"
+                    ? "bg-[var(--accent-honey-soft)] text-[var(--accent-honey)]"
+                    : "text-[var(--text-secondary)]"
+                }`}
+              >
+                密码登录
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setLoginMethod("code");
+                  setErrorMsg(null);
+                }}
+                className={`min-h-[34px] rounded-xl px-3.5 font-medium transition ${
+                  loginMethod === "code"
+                    ? "bg-[var(--accent-honey-soft)] text-[var(--accent-honey)]"
+                    : "text-[var(--text-secondary)]"
+                }`}
+              >
+                验证码登录
+              </button>
+            </div>
+          )}
 
           <form onSubmit={handleSubmit} className="space-y-3.5">
             {mode === "register" && (
@@ -178,29 +367,64 @@ export const AuthScreen: React.FC = () => {
               />
             </div>
 
-            <div>
-              <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
-                密码
-              </label>
-              <div className="relative">
+            {mode === "login" && loginMethod === "code" && renderCodeField("login", true)}
+            {mode === "register" && renderCodeField("register", emailCodeRequiredOnRegister)}
+            {mode === "reset" && renderCodeField("reset_password", true)}
+
+            {(mode === "register" ||
+              mode === "reset" ||
+              (mode === "login" && loginMethod === "password")) && (
+              <div>
+                <div className="mb-1 flex items-center justify-between text-xs font-medium text-[var(--text-secondary)]">
+                  <label>{mode === "reset" ? "新密码" : "密码"}</label>
+                  {mode === "login" && loginMethod === "password" && (
+                    <button
+                      type="button"
+                      onClick={() => switchMode("reset")}
+                      className="text-xs font-medium text-[var(--accent-honey)] active:opacity-70"
+                    >
+                      忘记密码？
+                    </button>
+                  )}
+                </div>
+                <div className="relative">
+                  <input
+                    type={showPwd ? "text" : "password"}
+                    required
+                    minLength={6}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="至少 6 位密码"
+                    className="h-12 w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-solid)] pl-4 pr-12 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent-honey)]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPwd((v) => !v)}
+                    className="absolute right-2 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full text-[var(--text-secondary)]"
+                    aria-label="切换显示密码"
+                  >
+                    {showPwd ? <EyeOff size={17} /> : <Eye size={17} />}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {mode === "reset" && (
+              <div>
+                <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
+                  确认新密码
+                </label>
                 <input
                   type={showPwd ? "text" : "password"}
                   required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="请输入密码"
-                  className="h-12 w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-solid)] pl-4 pr-12 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent-honey)]"
+                  minLength={6}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="再次输入新密码"
+                  className="h-12 w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-solid)] px-4 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent-honey)]"
                 />
-                <button
-                  type="button"
-                  onClick={() => setShowPwd((v) => !v)}
-                  className="absolute right-2 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full text-[var(--text-secondary)]"
-                  aria-label="切换显示密码"
-                >
-                  {showPwd ? <EyeOff size={17} /> : <Eye size={17} />}
-                </button>
               </div>
-            </div>
+            )}
 
             {errorMsg && (
               <div className="rounded-2xl bg-[#d64545]/10 px-3.5 py-2.5 text-xs text-[var(--status-danger)]">
@@ -225,7 +449,15 @@ export const AuthScreen: React.FC = () => {
               disabled={submitting}
               className="mt-1 flex h-12 w-full items-center justify-center rounded-2xl bg-[var(--accent-honey)] text-sm font-semibold text-white shadow-md active:scale-[0.99] disabled:opacity-50"
             >
-              {submitting ? "请稍候..." : mode === "login" ? "进入音乐馆" : "注册并登录"}
+              {submitting
+                ? "请稍候..."
+                : mode === "login"
+                  ? loginMethod === "code"
+                    ? "验证码登录"
+                    : "进入音乐馆"
+                  : mode === "register"
+                    ? "验证并注册"
+                    : "确认重置密码"}
             </button>
           </form>
 

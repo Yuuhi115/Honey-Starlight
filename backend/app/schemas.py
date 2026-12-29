@@ -5,7 +5,7 @@ from typing import Annotated, Literal, Self
 from urllib.parse import urlsplit
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, SecretStr, StringConstraints, field_validator, model_validator
 
 ReleaseType = Literal["album", "ep", "single", "cover", "live", "stream_cut"]
 Category = Literal["original", "cover", "live", "collab"]
@@ -36,6 +36,22 @@ class Login(Body):
 class Registration(Login):
     invite_code: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
     nickname: Nickname
+    verification_code: str | None = None
+
+
+class EmailCodeSend(Body):
+    email: EmailStr
+    purpose: Literal["register", "login", "reset_password"]
+    invite_code: Annotated[str, StringConstraints(strip_whitespace=True, max_length=64)] | None = None
+
+
+class CodeLogin(Body):
+    email: EmailStr
+    verification_code: str
+
+
+class PasswordReset(CodeLogin):
+    new_password: Password
 
 
 class Refresh(Body):
@@ -70,6 +86,61 @@ class Patch(Body):
 
     def required_on_update(self) -> set[str]:
         return set()
+
+
+SmtpSecurity = Literal["ssl", "starttls", "none"]
+
+
+def validate_host(host: str) -> str:
+    if ":" in host or re.fullmatch(r"[0-9.]+", host):
+        ip_address(host)
+    else:
+        labels = host.encode("idna").decode("ascii").removesuffix(".").split(".")
+        if not all(re.fullmatch(r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?", label) for label in labels):
+            raise ValueError("服务器主机名无效")
+    return host
+
+
+class SmtpConfigUpdate(Patch):
+    enabled: bool | None = Field(default=None, strict=True)
+    host: Title | None = None
+    port: int | None = Field(default=None, strict=True, ge=1, le=65535)
+    security: SmtpSecurity | None = None
+    username: Annotated[str, StringConstraints(strip_whitespace=True, max_length=254, pattern=r"^[^\x00\r\n]+$")] | None = None
+    password: SecretStr | None = Field(default=None, max_length=1024)
+    clear_password: bool = Field(default=False, strict=True)
+    from_name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120, pattern=r"^[^\x00\r\n]*$")] | None = None
+    from_email: EmailStr | None = None
+
+    @field_validator("username", "from_email", mode="before")
+    @classmethod
+    def normalize_blank(cls, value):
+        return None if isinstance(value, str) and not value.strip() else value
+
+    @field_validator("host")
+    @classmethod
+    def smtp_host(cls, value):
+        return validate_host(value) if value is not None else None
+
+    def required_on_update(self) -> set[str]:
+        return {"enabled", "host", "port", "security", "from_name"}
+
+
+class SmtpConfigResponse(BaseModel):
+    enabled: bool = False
+    host: str = "smtp.163.com"
+    port: int = 465
+    security: SmtpSecurity = "ssl"
+    username: str | None = None
+    has_password: bool = False
+    from_name: str = "Honey & Starlight"
+    from_email: str | None = None
+    is_ready: bool = False
+    updated_at: datetime | None = None
+
+
+class SmtpTest(Body):
+    to_email: EmailStr
 
 
 class TrackUpdate(Patch):
@@ -212,12 +283,7 @@ class ThemeUpdate(Patch):
         # Some Python versions accept stray characters around a bracketed IPv6 host.
         if "[" in parts.netloc and not re.fullmatch(r"\[[0-9a-fA-F:.]+\](?::[0-9]+)?", parts.netloc):
             raise ValueError("IPv6 服务器地址无效")
-        if ":" in host or re.fullmatch(r"[0-9.]+", host):
-            ip_address(host)
-        else:
-            labels = host.encode("idna").decode("ascii").removesuffix(".").split(".")
-            if not all(re.fullmatch(r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?", label) for label in labels):
-                raise ValueError("服务器主机名无效")
+        validate_host(host)
         return url
 
     def required_on_update(self) -> set[str]:

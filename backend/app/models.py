@@ -196,6 +196,28 @@ class TrackLyrics(Base):
     )
 
 
+class SmtpConfig(Base):
+    __tablename__ = "smtp_config"
+    __table_args__ = (
+        CheckConstraint("id = 1", name="smtp_singleton"),
+        CheckConstraint("port BETWEEN 1 AND 65535", name="smtp_port"),
+        CheckConstraint("security IN ('ssl', 'starttls', 'none')", name="smtp_security"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False, server_default="1")
+    enabled: Mapped[bool] = mapped_column(Boolean, server_default=false())
+    host: Mapped[str] = mapped_column(String(255), server_default="smtp.163.com")
+    port: Mapped[int] = mapped_column(Integer, server_default="465")
+    security: Mapped[str] = mapped_column(String(16), server_default="ssl")
+    username: Mapped[str | None] = mapped_column(String(254))
+    password_encrypted: Mapped[str | None] = mapped_column(Text)
+    from_name: Mapped[str] = mapped_column(String(120), server_default="Honey & Starlight")
+    from_email: Mapped[str | None] = mapped_column(String(254))
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utcnow, server_default=func.now(), onupdate=utcnow
+    )
+
+
 class ClientThemeConfig(Base):
     __tablename__ = "client_theme_config"
     __table_args__ = (

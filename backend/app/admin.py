@@ -9,22 +9,24 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import delete, func, or_, select, update
 
+from . import mailer
 from .auth import locked_user
 from .catalog import (
     active_ratings, contains, find_track, get_album_summary, list_albums, paginate, summarize_tracks,
     track_matches, track_query,
 )
+from .db import upsert_insert
 from .dependencies import Admin, AppSettings, DB, require_admin
 from .errors import APIError
 from .media import (
     AUDIO_LIMIT, COVER_LIMIT, IMAGE_DIRECTORIES, commit_storage, media_stage, save_audio, save_cover, uploaded_form,
 )
 from .models import (
-    Album, Comment, CommentReport, InviteCode, Track, TrackAlias, User, UserTierEntry, utc_timestamp, utcnow,
+    Album, Comment, CommentReport, InviteCode, SmtpConfig, Track, TrackAlias, User, UserTierEntry, utc_timestamp, utcnow,
 )
 from .schemas import (
     AlbumCreate, AlbumUpdate, AliasUpdate, Category, Duration, InviteCreate, Page, PageSize,
-    QueryText, StatusUpdate, TrackCreate, TrackUpdate, UserProfile,
+    QueryText, SmtpConfigResponse, SmtpConfigUpdate, SmtpTest, StatusUpdate, TrackCreate, TrackUpdate, UserProfile,
 )
 from .security import revoke_refresh
 
@@ -293,6 +295,53 @@ def update_status(user_id: UUID, body: StatusUpdate, request: Request, db: DB, a
         revoke_refresh(request.app.state.cache, user.id)
     db.commit()
     return user
+
+
+def smtp_response(config: SmtpConfig | None, settings: AppSettings) -> SmtpConfigResponse:
+    if config is None:
+        return SmtpConfigResponse()
+    return SmtpConfigResponse(
+        enabled=config.enabled, host=config.host, port=config.port, security=config.security,
+        username=config.username, has_password=bool(config.password_encrypted),
+        from_name=config.from_name, from_email=config.from_email,
+        is_ready=mailer.smtp_ready(config, settings), updated_at=config.updated_at,
+    )
+
+
+@router.get("/config/smtp", response_model=SmtpConfigResponse)
+def get_smtp(db: DB, settings: AppSettings):
+    return smtp_response(db.get(SmtpConfig, 1), settings)
+
+
+@router.put("/config/smtp", response_model=SmtpConfigResponse)
+def put_smtp(body: SmtpConfigUpdate, db: DB, settings: AppSettings):
+    db.execute(upsert_insert(db, SmtpConfig).values(id=1).on_conflict_do_nothing(index_elements=[SmtpConfig.id]))
+    config = db.get(SmtpConfig, 1, with_for_update=True)
+    for name, value in body.model_dump(exclude_unset=True, exclude={"password", "clear_password"}).items():
+        setattr(config, name, value)
+    if body.clear_password:
+        config.password_encrypted = None
+        config.enabled = False
+    elif body.password and body.password.get_secret_value().strip():
+        config.password_encrypted = mailer.encrypt_smtp_password(settings, body.password.get_secret_value())
+    if config.enabled and not mailer.smtp_ready(config, settings):
+        raise APIError(400, "请检查 SMTP 主机、端口、登录账号和发件邮箱，并填写有效授权码")
+    db.commit()
+    return smtp_response(config, settings)
+
+
+def send_smtp_test(body: SmtpTest, db: DB, settings: AppSettings):
+    config = db.get(SmtpConfig, 1)
+    if not mailer.smtp_ready(config, settings):
+        raise APIError(400, "请先保存完整的 SMTP 配置和有效授权码")
+    db.close()
+    mailer.send_email(config, settings, body.to_email)
+    return {"ok": True, "message": f"测试邮件已发送至 {body.to_email}"}
+
+
+@router.post("/config/smtp/test")
+async def test_smtp(body: SmtpTest, db: DB, settings: AppSettings):
+    return await run_in_threadpool(send_smtp_test, body, db, settings)
 
 
 def disk_bytes(directory: Path):

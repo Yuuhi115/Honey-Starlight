@@ -6,6 +6,7 @@ import {
   KeyRound,
   LayoutDashboard,
   LogOut,
+  Mail,
   MessageSquare,
   Music2,
   Palette,
@@ -19,6 +20,7 @@ import { CrawlerPage } from "./pages/CrawlerPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { InvitesUsersPage } from "./pages/InvitesUsersPage";
 import { LyricsPage } from "./pages/LyricsPage";
+import { MailSettingsPage } from "./pages/MailSettingsPage";
 import { RankingsOverviewPage } from "./pages/RankingsOverviewPage";
 import { ThemeConfigPage } from "./pages/ThemeConfigPage";
 import { TracksPage } from "./pages/TracksPage";
@@ -34,6 +36,7 @@ type AdminTab =
   | "comments"
   | "rankings"
   | "theme"
+  | "mail"
   | "invites";
 
 const NAV_ITEMS: { id: AdminTab; label: string; icon: React.ReactNode }[] = [
@@ -45,6 +48,7 @@ const NAV_ITEMS: { id: AdminTab; label: string; icon: React.ReactNode }[] = [
   { id: "comments", label: "评论与举报", icon: <MessageSquare size={16} /> },
   { id: "rankings", label: "全站评分洞察", icon: <Award size={16} /> },
   { id: "theme", label: "客户端外观", icon: <Palette size={16} /> },
+  { id: "mail", label: "邮件服务", icon: <Mail size={16} /> },
   { id: "invites", label: "邀请码与用户", icon: <KeyRound size={16} /> },
 ];
 
@@ -109,6 +113,7 @@ const AdminWorkspace: React.FC = () => {
         {tab === "comments" && <CommentsModerationPage />}
         {tab === "rankings" && <RankingsOverviewPage />}
         {tab === "theme" && <ThemeConfigPage />}
+        {tab === "mail" && <MailSettingsPage />}
         {tab === "invites" && <InvitesUsersPage />}
       </main>
     </div>

@@ -68,7 +68,8 @@ def test_anonymous_bootstrap_without_config(client, app):
     response = client.get(BOOTSTRAP)
     assert response.status_code == 200
     data = response.json()
-    assert set(data) == {"client_server_url", "updated_at"}
+    assert set(data) == {"client_server_url", "email_verification_enabled", "updated_at"}
+    assert data["email_verification_enabled"] is False
     assert data["client_server_url"] is None
     assert datetime.fromisoformat(data["updated_at"]).utcoffset().total_seconds() == 0
 
@@ -77,7 +78,7 @@ def test_anonymous_bootstrap_without_config(client, app):
         db.commit()
     response = client.get(BOOTSTRAP)
     assert response.status_code == 200
-    assert response.json() == {"client_server_url": None, "updated_at": None}
+    assert response.json() == {"client_server_url": None, "email_verification_enabled": False, "updated_at": None}
     with app.state.sessions() as db:
         assert db.get(ClientThemeConfig, 1) is None
 
@@ -95,13 +96,17 @@ def test_server_url_updates_and_public_projection(client, admin, user, url, clea
     assert saved.status_code == 200, saved.text
     assert saved.json()["client_server_url"] == url
     assert client.get(THEME, headers=headers(user)).json() == saved.json()
-    assert client.get(BOOTSTRAP).json() == {"client_server_url": url, "updated_at": saved.json()["updated_at"]}
+    assert client.get(BOOTSTRAP).json() == {
+        "client_server_url": url, "email_verification_enabled": False, "updated_at": saved.json()["updated_at"],
+    }
 
     partial = client.put(EDIT, headers=headers(admin), json={"hero_title": "Updated"})
     assert partial.json()["client_server_url"] == url
     cleared = client.put(EDIT, headers=headers(admin), json={"client_server_url": clear})
     assert cleared.status_code == 200 and cleared.json()["client_server_url"] is None
-    assert client.get(BOOTSTRAP).json() == {"client_server_url": None, "updated_at": cleared.json()["updated_at"]}
+    assert client.get(BOOTSTRAP).json() == {
+        "client_server_url": None, "email_verification_enabled": False, "updated_at": cleared.json()["updated_at"],
+    }
 
 
 def test_invalid_server_urls_leave_config_unchanged(client, admin):

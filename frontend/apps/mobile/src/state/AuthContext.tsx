@@ -3,6 +3,8 @@ import {
   ApiClient,
   normalizeBaseUrl,
   type AuthResponse,
+  type EmailCodePurpose,
+  type EmailCodeSendResponse,
   type RefreshResponse,
   type UserProfile,
 } from "@honey-starlight/shared";
@@ -39,12 +41,25 @@ interface AuthContextValue {
   user: UserProfile | null;
   isAuthenticated: boolean;
   isOffline: boolean;
+  emailVerificationEnabled: boolean | null;
   login: (email: string, password: string) => Promise<void>;
+  loginWithCode: (email: string, verificationCode: string) => Promise<void>;
+  sendEmailCode: (payload: {
+    email: string;
+    purpose: EmailCodePurpose;
+    invite_code?: string;
+  }) => Promise<EmailCodeSendResponse>;
+  resetPassword: (payload: {
+    email: string;
+    verification_code: string;
+    new_password: string;
+  }) => Promise<void>;
   register: (payload: {
     invite_code: string;
     email: string;
     password: string;
     nickname: string;
+    verification_code?: string;
   }) => Promise<void>;
   logout: () => Promise<void>;
   refreshProfile: () => Promise<void>;
@@ -76,6 +91,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     mediaTicket: initial.mediaTicket,
   });
   const [isOffline, setIsOffline] = useState<boolean>(false);
+  const [emailVerificationEnabled, setEmailVerificationEnabled] = useState<boolean | null>(null);
 
   const serverUrlRef = useRef(serverUrl);
   serverUrlRef.current = serverUrl;
@@ -220,9 +236,57 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [api, applyAuthResponse]
   );
 
+  const loginWithCode = useCallback(
+    async (email: string, verificationCode: string) => {
+      const res = await api.post<AuthResponse>(
+        "/api/v1/auth/login-code",
+        { email, verification_code: verificationCode },
+        true
+      );
+      applyAuthResponse(res);
+    },
+    [api, applyAuthResponse]
+  );
+
+  const sendEmailCode = useCallback(
+    async (payload: { email: string; purpose: EmailCodePurpose; invite_code?: string }) => {
+      const body: Record<string, string> = {
+        email: payload.email,
+        purpose: payload.purpose,
+      };
+      if (payload.invite_code) {
+        body.invite_code = payload.invite_code;
+      }
+      return api.post<EmailCodeSendResponse>("/api/v1/auth/email-code/send", body, true);
+    },
+    [api]
+  );
+
+  const resetPassword = useCallback(
+    async (payload: { email: string; verification_code: string; new_password: string }) => {
+      await api.post<void>("/api/v1/auth/password/reset", payload, true);
+    },
+    [api]
+  );
+
   const register = useCallback(
-    async (payload: { invite_code: string; email: string; password: string; nickname: string }) => {
-      const res = await api.post<AuthResponse>("/api/v1/auth/register", payload, true);
+    async (payload: {
+      invite_code: string;
+      email: string;
+      password: string;
+      nickname: string;
+      verification_code?: string;
+    }) => {
+      const body: Record<string, string> = {
+        invite_code: payload.invite_code,
+        email: payload.email,
+        password: payload.password,
+        nickname: payload.nickname,
+      };
+      if (payload.verification_code?.trim()) {
+        body.verification_code = payload.verification_code.trim();
+      }
+      const res = await api.post<AuthResponse>("/api/v1/auth/register", body, true);
       applyAuthResponse(res);
     },
     [api, applyAuthResponse]
@@ -249,6 +313,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const syncBootstrapServerUrl = useCallback(async (): Promise<BootstrapSyncResult> => {
     const current = serverUrlRef.current;
     const cfg = await api.getBootstrapConfig(current);
+    if (typeof cfg.email_verification_enabled === "boolean") {
+      setEmailVerificationEnabled(cfg.email_verification_enabled);
+    }
     const remoteRaw = cfg.client_server_url?.trim() || null;
     if (!remoteRaw) {
       return {
@@ -269,6 +336,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     await api.checkHealth(candidate);
     setServerUrl(candidate);
+    try {
+      const nextCfg = await api.getBootstrapConfig(candidate);
+      if (typeof nextCfg.email_verification_enabled === "boolean") {
+        setEmailVerificationEnabled(nextCfg.email_verification_enabled);
+      }
+    } catch {
+      // ignore secondary bootstrap probe errors
+    }
     return {
       migrated: true,
       serverUrl: candidate,
@@ -296,7 +371,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         user,
         isAuthenticated: Boolean(user && tokens.accessToken),
         isOffline,
+        emailVerificationEnabled,
         login,
+        loginWithCode,
+        sendEmailCode,
+        resetPassword,
         register,
         logout,
         refreshProfile,
