@@ -1,12 +1,12 @@
 # 项目断点状态（SESSION_STATE）
 
-- **最后更新**：2026-12-28 21:11
-- **当前阶段**：`Android A2.1（v0.2.0-a2.1）开发、编译签名与归档已完成（内置 youtubedl-android 采集切片 + WebView Cookies + 本地曲库/导出 + 混合歌单），待真机验收通过后继续推进 A2.2（歌词工作室 + BYOK AI）合并发布正式 v0.2.0`（PC 双端 `v0.5.1` 已实测通过并**暂停冻结**）
-- **当前状态**：`阿里云 M5 后端（Alembic head = 0006）在线稳定运行，A1/A2 零后端改动；Android A2.1 正式签名预览包 release\android\v0.2.0-a2.1\Honey-Starlight_android_v0.2.0-a2.1-arm64.apk（62.32 MB，v2/v3 验签通过，同密钥覆盖升级）已归档就绪，交付报告 docs/tasks/a2.1-delivery-report.md 已落盘`
+- **最后更新**：2026-12-29 18:32
+- **当前阶段**：`Android A2.1 首轮真机测试与审查已完成（5 项改进方案与方案 A 已锁定并落盘文档），待用户指令启动「5 项修复 + A2.2 歌词工作室/BYOK AI」合并开发并发布正式 Android v0.2.0`（PC 双端 `v0.5.1` 严格冻结，后端零改动）
+- **当前状态**：`阿里云 M5 后端（Alembic head = 0006）在线稳定运行，A1/A2 零后端改动；A2.1 审查改进项（BUG-019）与存储方案 A 已写入 ANDROID_ARCHITECTURE.md v1.2、TROUBLESHOOTING.md、a2.1-delivery-report.md 与 SESSION_STATE.md，等待用户下达开工指令`
 
 ## 1. 关键入口索引（防幻觉精准定位，勿盲扫全仓）
-- 设计文档：[PRD.md](file:///e:/hachi%20player/docs/PRD.md)、[UI_SPEC.md](file:///e:/hachi%20player/docs/UI_SPEC.md)（已升级至 `v1.7`，锁定 Android A1–A3 规划与移动端交互规范）、[ANDROID_ARCHITECTURE.md](file:///e:/hachi%20player/docs/ANDROID_ARCHITECTURE.md)（已升级至 `v1.1`，锁定 A2.1 / A2.2 分阶段方案与 6 项核心架构决策）、[API_CONTRACT.md](file:///e:/hachi%20player/docs/API_CONTRACT.md)（`v1.6`，后端零改动直接复用）
-- 问题排查档案：[TROUBLESHOOTING.md](file:///e:/hachi%20player/docs/TROUBLESHOOTING.md)（持续归档 `BUG-001`~`BUG-018` 及后续全部报错、根因与防复发规范）
+- 设计文档：[PRD.md](file:///e:/hachi%20player/docs/PRD.md)、[UI_SPEC.md](file:///e:/hachi%20player/docs/UI_SPEC.md)（已升级至 `v1.7`，锁定 Android A1–A3 规划与移动端交互规范）、[ANDROID_ARCHITECTURE.md](file:///e:/hachi%20player/docs/ANDROID_ARCHITECTURE.md)（已升级至 `v1.2`，锁定 A2.1 审查 5 项修复、方案 A 存储目录与 VPN 切换网络自愈设计）、[API_CONTRACT.md](file:///e:/hachi%20player/docs/API_CONTRACT.md)（`v1.6`，后端零改动直接复用）
+- 问题排查档案：[TROUBLESHOOTING.md](file:///e:/hachi%20player/docs/TROUBLESHOOTING.md)（持续归档 `BUG-001`~`BUG-019` 及后续全部报错、根因与防复发规范）
 - 全版本交付档案：`docs/tasks/`（**强制归档规范**：无论后端走 CLI、走 MCP 或纯前端/Rust/Kotlin 改动，每个版本交付完均必须产出统一口径的 `docs/tasks/<阶段>-delivery-report.md`；已完整归档 `m1` ~ `m5.1` 共 12 份全量交付报告，后续新增 `a1` ~ `a3` 交付报告）
 - 前端 Monorepo（Gemini 负责）：
   - 共享层：`frontend/packages/shared/`（严格遵循**只增不改 Additive-Only**，含 `ApiClient`、`types/local.ts`、`types/byok.ts`、`ByokLyricsModal.tsx`、`RangeReanchorModal.tsx`、`utils/lyrics.ts` 4 级容错三轨 JSON 解析与区间重锚定）
@@ -60,7 +60,11 @@
   - 实现 3 步引导式采集与歌回智能双策略切片向导、内置 WebView 一键提取 YouTube Cookies + SAF/粘贴兜底、代理分流（默认跟随 VPN）与 GitHub 镜像 `yt-dlp` 内核热更新；
   - 实现手机纯本地曲库（SAF 导入复制到私有目录 + 元数据/封面编辑 + 导出至系统 `Music/HoneyStarlight`）与云端+本机混合歌单；
   - 产出 `release\android\v0.2.0-a2.1\Honey-Starlight_android_v0.2.0-a2.1-arm64.apk`（`62.32 MB`，`versionCode=2000`，v2/v3 同密钥验签通过），落盘 `docs/tasks/a2.1-delivery-report.md`。
-- [ ] **待用户真机验收 A2.1（`v0.2.0-a2.1`）**：在小米真机覆盖安装实测采集、歌回切片、WebView Cookies、代理热更新与本地曲库/混合歌单，通过后推进 **A2.2（手机歌词工作室 + BYOK AI 前台流式生成 + 全屏触屏打点台）** 合并交付正式 `v0.2.0`。
+- [x] **Android A2.1 首轮真机测试与审查收口（2026-12-29）**：YouTube 单曲采集、WebView 提取 Cookies、本地曲库与热更新已实机跑通；用户提交 5 项改进清单（完成态 0% 误显、临时源音频清理提示、方案 A 存储目录查看/切换、VPN 切换自愈断连、B 站域名直连与端口拒绝提示），全部已落盘文档，确定与 A2.2 一并开发交付正式 `v0.2.0`。
+- [ ] **待启动「A2.1 五项修复 + A2.2 歌词工作室 & BYOK AI → 正式 `v0.2.0`」**（当前按用户要求仅更新文档，暂未开工代码）：
+  1. 先修齐 A2.1 的 5 项体验与稳定性改进（含 `BUG-019` VPN 切换自愈与方案 A 目录切换）；
+  2. 紧接着落地 A2.2：手机歌词工作室（网易云代理 / LRCLIB / `.lrc` / BYOK AI 原生前台服务三段流式生成 + 4 级容错解析 + 全屏触屏 `onPointerDown` 打点台 + 区间重锚定）；
+  3. 统一编译签名发布正式 `release\android\v0.2.0\Honey-Starlight_android_v0.2.0-arm64.apk` 并产出 `docs/tasks/a2-delivery-report.md`。
 
 ## 4. 下一步唯一优先动作（Next Action）
-1. 等待用户真机覆盖安装 `release\android\v0.2.0-a2.1\Honey-Starlight_android_v0.2.0-a2.1-arm64.apk` 并反馈实测结果；如有真机问题优先修复，验证通过后立即启动 **Android A2.2（歌词工作室 + BYOK AI）** 合拢正式 `v0.2.0`。
+1. 等待用户下达开工指令后，按序执行：**修复 A2.1 五项改进（`BUG-019` + 存储方案 A）→ 开发 A2.2（歌词工作室 + BYOK AI 前台服务 + 触屏打点台）→ 统一打包签名正式 `v0.2.0`**。

@@ -6,6 +6,27 @@
 
 ---
 
+## BUG-019（A2.1 真机审查 / 2026-12-29）：切换 VPN 开关导致永久断网需杀后台、采集完成后误闪 0%、B 站误走 YouTube 代理
+
+- **影响范围**：Android 移动端 `AuthContext.tsx`、`MobileBridgePlugin.kt`、`MobileAudioService.kt`、`CrawlStudioPage.tsx`、`CrawlerEngine.kt`
+- **错误现象（A2.1 真机全量审查反馈）**：
+  1. **切换 VPN 开关 / 节点后永久断网**：使用 App 期间开关系统 VPN 或切换节点，界面卡死/无法正常发起请求或播歌，无法自动重连，必须杀后台重启 App 才能恢复；
+  2. **采集完成后进度条回跳 0%**：单曲或歌回切片实际已完成入库，但页面立刻变成「等待启动，进度条 0%」，令用户误以为卡死或仍有后台任务；
+  3. **B 站解析报 `[Errno 111] Connection refused`**：先前为 YouTube 配置了 `自定义代理: http://127.0.0.1:7890`，关闭代理软件后采集 B 站视频仍把请求发给已关闭的本地代理端口。
+- **根本原因**：
+  1. **VPN 切换断网（三层叠加）**：① 移动端接口走 WebView `fetch()`（Nginx HTTP/1.1 Keep-Alive 且无超时），切 VPN 后底层虚拟网卡 `tun0` 变更，Chromium 连接池继续复用死 Socket；② 小米/Android WebView 在切 VPN 时常触发 `window.offline` 却不补发 `online`，导致 `AuthContext.isOffline` 卡死为 `true`；③ ExoPlayer 流式播放中遇切网断流未自动重连；
+  2. **完成回跳 0%**：`CrawlStudioPage.tsx` 轮询检测到 `stage === "done"` 入库后立刻调用 `crawlerReset()` 清空状态，650ms 后下一次轮询用 `idle / 0%` 覆盖了完成画面；
+  3. **B 站误走代理**：`CrawlerEngine.applyCommonRequestOptions()` 未按域名区分国内站点（`bilibili.com` / `b23.tv`）与 YouTube，无条件附加了自定义代理、YouTube Cookies 与 `--remote-components ejs:github`。
+- **修复方案（已锁定，与 A2.2 一并合入正式 `v0.2.0` 交付）**：
+  - **VPN/网络切换自愈**：Kotlin 注册 `ConnectivityManager.registerDefaultNetworkCallback()` 主动刷新 WebView 网络态并派发前端重连事件；移动端 API 请求切至 Kotlin 原生 `activeNetwork.openConnection()` 通道（绑定当前最新活跃网卡 + 10s 超时 + 断连重试）；`AuthContext` 移除对 `navigator.onLine` 的死锁拦截，改为切网/回前台静默探测 `/api/v1/health`；ExoPlayer 切网报错后网络恢复自动从当前进度续播；
+  - **采集完成状态固定**：`CrawlStudioPage` 入库后不再自动 `crawlerReset()`，保持停留在 `100% 全部完成` 并展示已入库首数与已清理的临时源音频 MB，仅在点「继续采集」或新起任务时重置；
+  - **域名智能分流与友好提示**：识别 `bilibili.com` / `b23.tv` 自动直连（绕过自定义代理、YouTube Cookies 与 `ejs:github`），并对 `Connection refused` 输出清晰中文引导提示。
+- **防复发规范**：
+  1. Android 移动端涉及云端长连接/接口调用，绝不单独依赖 WebView `fetch()` 默认连接池与 `navigator.onLine`，必须结合 `ConnectivityManager` 活跃网络回调与带超时的原生网络通道；
+  2. 异步轮询任务的终态（`done` / `error`）由用户主动操作重置，严禁在轮询回调内部刚入库就立刻重置后端状态。
+
+---
+
 ## BUG-018（A2.1 / 2026-12-28）：Android 端解析 YouTube 链接报 QuickJS `found 0 n function possibilities` / `The page needs to be reloaded`，且长报错撑满顶部 Toast
 
 - **影响范围**：Android 移动端 `CrawlerEngine.kt`、`MobileBridgePlugin.kt`、`MobileCrawlerService.kt`、`CrawlStudioPage.tsx`、`ToastContext.tsx`
