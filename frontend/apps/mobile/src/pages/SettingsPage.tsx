@@ -3,17 +3,24 @@ import type { MotionLevel, ThemeMode } from "@honey-starlight/shared";
 import {
   BatteryCharging,
   ChevronLeft,
+  FolderOpen,
+  HardDrive,
   LogOut,
   RefreshCw,
   ShieldAlert,
   Sparkles,
+  Trash2,
   Wifi,
 } from "lucide-react";
 import {
   nativeGetDeviceInfo,
   nativeOpenAutostartSettings,
   nativeOpenBatterySettings,
+  nativeStorageClearTemp,
+  nativeStorageGetInfo,
+  nativeStorageSetMode,
   type DeviceInfo,
+  type MobileStorageInfo,
 } from "../lib/mobileBridge";
 import { useAuth } from "../state/AuthContext";
 import { useRemoteTheme } from "../state/RemoteThemeContext";
@@ -24,7 +31,12 @@ interface SettingsPageProps {
   onBack: () => void;
 }
 
-const APP_VERSION = "v0.2.0-a2.1 (Android A2.1)";
+const APP_VERSION = "v0.2.0 (Android A2)";
+
+function formatMb(bytes: number): string {
+  if (!bytes || bytes <= 0) return "0.0 MB";
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
 
 export const SettingsPage: React.FC<SettingsPageProps> = ({ onBack }) => {
   const { api, user, serverUrl, setServerUrl, resetServerUrl, syncBootstrapServerUrl, logout } = useAuth();
@@ -33,6 +45,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onBack }) => {
   const { notify } = useToast();
 
   const [deviceInfo, setDeviceInfo] = useState<DeviceInfo | null>(null);
+  const [storageInfo, setStorageInfo] = useState<MobileStorageInfo | null>(null);
+  const [switchingStorage, setSwitchingStorage] = useState(false);
+  const [clearingTemp, setClearingTemp] = useState(false);
   const [versionTap, setVersionTap] = useState(0);
   const [devServerOpen, setDevServerOpen] = useState(false);
   const [draftUrl, setDraftUrl] = useState(serverUrl);
@@ -40,7 +55,41 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onBack }) => {
 
   useEffect(() => {
     void nativeGetDeviceInfo().then(setDeviceInfo);
+    void nativeStorageGetInfo().then(setStorageInfo);
   }, []);
+
+  const handleSwitchStorageMode = async (mode: "internal" | "external") => {
+    if (storageInfo?.mode === mode || switchingStorage) return;
+    setSwitchingStorage(true);
+    try {
+      const next = await nativeStorageSetMode(mode);
+      setStorageInfo(next);
+      notify(
+        mode === "external"
+          ? "已切换至应用外部专属目录（Android/data），后续新下载与导入将写入此目录"
+          : "已切换至应用内部私有目录，后续新下载与导入将写入此目录",
+        "success"
+      );
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "切换存储目录失败", "error");
+    } finally {
+      setSwitchingStorage(false);
+    }
+  };
+
+  const handleClearTemp = async () => {
+    setClearingTemp(true);
+    try {
+      const { freedBytes } = await nativeStorageClearTemp();
+      const next = await nativeStorageGetInfo();
+      if (next) setStorageInfo(next);
+      notify(`已清理临时缓存 ${formatMb(freedBytes)}`, "success");
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "清理临时文件失败", "error");
+    } finally {
+      setClearingTemp(false);
+    }
+  };
 
   const handleVersionTap = () => {
     const next = versionTap + 1;
@@ -160,6 +209,85 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onBack }) => {
             </button>
           ))}
         </div>
+      </section>
+
+      {/* Storage & Directory Management (Scheme A - Permissionless) */}
+      <section className="hs-glass space-y-3 rounded-[24px] p-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <HardDrive size={16} className="text-[var(--accent-honey)]" />
+            <span className="text-sm font-bold text-[var(--text-primary)]">存储与目录管理</span>
+          </div>
+          <button
+            type="button"
+            disabled={clearingTemp}
+            onClick={() => void handleClearTemp()}
+            className="inline-flex min-h-[32px] items-center gap-1 rounded-full bg-[var(--bg-elevated)] px-3 text-[11px] font-medium text-[var(--text-primary)] disabled:opacity-50"
+          >
+            <Trash2 size={12} className="text-[var(--accent-honey)]" />
+            {clearingTemp
+              ? "清理中..."
+              : `清理临时缓存 (${formatMb(storageInfo?.tempBytes ?? 0)})`}
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            disabled={switchingStorage}
+            onClick={() => void handleSwitchStorageMode("internal")}
+            className={`min-h-[54px] rounded-2xl px-3 py-2 text-left transition ${
+              (storageInfo?.mode ?? "internal") === "internal"
+                ? "bg-[var(--accent-honey)] text-white shadow-sm"
+                : "bg-[var(--bg-elevated)] text-[var(--text-secondary)]"
+            }`}
+          >
+            <div className="text-xs font-semibold">应用内部私有目录</div>
+            <div className="mt-0.5 text-[10px] opacity-85">默认 · 高速稳定</div>
+          </button>
+          <button
+            type="button"
+            disabled={switchingStorage || storageInfo?.externalAvailable === false}
+            onClick={() => void handleSwitchStorageMode("external")}
+            className={`min-h-[54px] rounded-2xl px-3 py-2 text-left transition disabled:opacity-40 ${
+              storageInfo?.mode === "external"
+                ? "bg-[var(--accent-honey)] text-white shadow-sm"
+                : "bg-[var(--bg-elevated)] text-[var(--text-secondary)]"
+            }`}
+          >
+            <div className="text-xs font-semibold">外部专属目录</div>
+            <div className="mt-0.5 text-[10px] opacity-85">Android/data · 免权限</div>
+          </button>
+        </div>
+
+        {storageInfo && (
+          <div className="space-y-2 rounded-2xl bg-[var(--bg-elevated)]/75 p-3 text-[11px]">
+            <div className="flex items-start justify-between gap-2">
+              <span className="flex shrink-0 items-center gap-1 font-medium text-[var(--text-primary)]">
+                <FolderOpen size={12} className="text-[var(--accent-honey)]" /> 本地曲库
+              </span>
+              <span className="tabular-nums font-semibold text-[var(--accent-honey)]">
+                {formatMb(storageInfo.localBytes)}
+              </span>
+            </div>
+            <p className="break-all font-mono text-[10px] text-[var(--text-secondary)]">
+              {storageInfo.localLibraryDir}
+            </p>
+            <div className="flex items-start justify-between gap-2 border-t border-[var(--border-subtle)] pt-2">
+              <span className="shrink-0 font-medium text-[var(--text-primary)]">云端离线缓存</span>
+              <span className="tabular-nums font-semibold text-[var(--text-primary)]">
+                {formatMb(storageInfo.cacheBytes)}
+              </span>
+            </div>
+            <p className="break-all font-mono text-[10px] text-[var(--text-secondary)]">
+              {storageInfo.audioCacheDir}
+            </p>
+          </div>
+        )}
+
+        <p className="text-[11px] leading-relaxed text-[var(--text-secondary)]">
+          切换目录后，新采集/导入/缓存的音频将写入目标位置，已有曲目保持正常播放；如需在系统文件管理器直接导出分享，可在本地曲目菜单点击「导出到 Music/HoneyStarlight」。
+        </p>
       </section>
 
       {/* Xiaomi HyperOS / MIUI Background Playback Guide */}

@@ -13,6 +13,7 @@ import {
   Pencil,
   Play,
   Plus,
+  Sparkles,
   Trash2,
 } from "lucide-react";
 import { useAuth } from "../state/AuthContext";
@@ -28,6 +29,7 @@ interface TrackActionSheetProps {
   onOpenComments?: (track: TrackSummary) => void;
   onOpenTierRank?: (track: TrackSummary) => void;
   onEditLocalTrack?: (track: TrackSummary) => void;
+  onOpenLyricsStudio?: (track: TrackSummary) => void;
   onFavoriteChanged?: (trackId: string, favorited: boolean) => void;
 }
 
@@ -38,6 +40,7 @@ export const TrackActionSheet: React.FC<TrackActionSheetProps> = ({
   onOpenComments,
   onOpenTierRank,
   onEditLocalTrack,
+  onOpenLyricsStudio,
   onFavoriteChanged,
 }) => {
   const { api } = useAuth();
@@ -214,6 +217,16 @@ export const TrackActionSheet: React.FC<TrackActionSheetProps> = ({
 
           {local ? (
             <>
+              {onOpenLyricsStudio && (
+                <ActionRow
+                  icon={<Sparkles size={18} />}
+                  label="歌词工作室（搜词 / BYOK AI / 触屏打点）"
+                  onClick={() => {
+                    onClose();
+                    onOpenLyricsStudio(track);
+                  }}
+                />
+              )}
               {onEditLocalTrack && (
                 <ActionRow
                   icon={<Pencil size={18} />}

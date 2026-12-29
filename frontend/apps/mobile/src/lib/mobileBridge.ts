@@ -64,6 +64,26 @@ export interface DeviceInfo {
   isXiaomi: boolean;
 }
 
+export interface MobileStorageInfo {
+  mode: "internal" | "external";
+  externalAvailable: boolean;
+  localLibraryDir: string;
+  audioCacheDir: string;
+  internalLocalDir: string;
+  externalLocalDir: string | null;
+  internalCacheDir: string;
+  externalCacheDir: string | null;
+  localBytes: number;
+  cacheBytes: number;
+  tempBytes: number;
+}
+
+export interface NativeHttpResponse {
+  status: number;
+  contentType: string;
+  body: string;
+}
+
 const CACHED_META_KEY = "hs_mobile_cached_meta_v1";
 
 export function loadCachedMetaMap(): Record<string, TrackSummary> {
@@ -250,4 +270,63 @@ export async function nativeGetDeviceInfo(): Promise<DeviceInfo | null> {
   } catch {
     return null;
   }
+}
+
+export async function nativeHttpFetch(input: string, init?: RequestInit): Promise<Response> {
+  const method = (init?.method || "GET").toUpperCase();
+  const headersObj: Record<string, string> = {};
+  if (init?.headers) {
+    const h = new Headers(init.headers);
+    h.forEach((value, key) => {
+      headersObj[key] = value;
+    });
+  }
+  const body =
+    typeof init?.body === "string"
+      ? init.body
+      : init?.body instanceof URLSearchParams
+        ? init.body.toString()
+        : null;
+
+  const res = await invokeNative<NativeHttpResponse>("mobile_http_request", {
+    url: input,
+    method,
+    headers: headersObj,
+    body,
+    timeoutMs: 15000,
+  });
+
+  const respHeaders = new Headers();
+  if (res.contentType) {
+    respHeaders.set("content-type", res.contentType);
+  }
+  const nullBodyStatus = res.status === 204 || res.status === 205 || res.status === 304;
+  return new Response(nullBodyStatus ? null : res.body, {
+    status: res.status,
+    headers: respHeaders,
+  });
+}
+
+export async function nativeStorageGetInfo(): Promise<MobileStorageInfo | null> {
+  if (!isTauriMobile()) return null;
+  try {
+    return await invokeNative<MobileStorageInfo>("storage_get_info");
+  } catch {
+    return null;
+  }
+}
+
+export async function nativeStorageSetMode(
+  mode: "internal" | "external"
+): Promise<MobileStorageInfo> {
+  return invokeNative<MobileStorageInfo>("storage_set_mode", { mode });
+}
+
+export async function nativeStorageClearTemp(): Promise<{ freedBytes: number }> {
+  return invokeNative<{ freedBytes: number }>("storage_clear_temp");
+}
+
+export async function nativeSetKeepScreenOn(enabled: boolean): Promise<void> {
+  if (!isTauriMobile()) return;
+  await invokeNative("mobile_set_keep_screen_on", { enabled }).catch(() => undefined);
 }

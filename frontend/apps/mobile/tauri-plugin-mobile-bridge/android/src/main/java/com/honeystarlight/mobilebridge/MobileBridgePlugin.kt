@@ -2,10 +2,16 @@ package com.honeystarlight.mobilebridge
 
 import android.Manifest
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
+import android.provider.OpenableColumns
+import android.view.WindowManager
 import android.webkit.WebView
 import androidx.activity.result.ActivityResult
 import androidx.core.app.ActivityCompat
@@ -21,6 +27,7 @@ import app.tauri.plugin.Plugin
 import org.json.JSONArray
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
@@ -155,18 +162,105 @@ class ExportMusicArgs {
     var title: String = ""
 }
 
+@InvokeArg
+class NativeHttpRequestArgs {
+    var url: String = ""
+    var method: String = "GET"
+    var headers: Map<String, String> = emptyMap()
+    var body: String? = null
+    var timeoutMs: Int = 15000
+}
+
+@InvokeArg
+class StorageModeArgs {
+    var mode: String = "internal"
+}
+
+@InvokeArg
+class KeepScreenOnArgs {
+    var enabled: Boolean = false
+}
+
+@InvokeArg
+class StartByokArgs {
+    var mode: String = "multimodal_single"
+    var multimodalProvider: String = "gemini"
+    var mmBaseUrl: String = ""
+    var mmApiKey: String = ""
+    var mmModel: String = ""
+    var asrBaseUrl: String = ""
+    var asrApiKey: String = ""
+    var asrModel: String = ""
+    var llmBaseUrl: String = ""
+    var llmApiKey: String = ""
+    var llmModel: String = ""
+    var proxyUrl: String? = null
+    var skillPrompt: String = ""
+    var trackTitle: String = ""
+    var originalArtist: String? = null
+    var referenceLyrics: String = ""
+    var audioFilePath: String? = null
+    var audioUrl: String? = null
+}
+
 @TauriPlugin
 class MobileBridgePlugin(private val activity: Activity) : Plugin(activity) {
 
     private val downloadExecutor = Executors.newSingleThreadExecutor()
     private val ioExecutor = Executors.newCachedThreadPool()
+    @Volatile private var boundWebView: WebView? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     override fun load(webView: WebView) {
         super.load(webView)
+        boundWebView = webView
         // Default light honey-cream status bar on cold start
         SystemHelpers.setStatusBarStyle(activity, true)
         ioExecutor.execute {
-            LocalMediaHelpers.cleanupOrphanCrawlTmp(activity.applicationContext)
+            val ctx = activity.applicationContext
+            LocalMediaHelpers.cleanupOrphanCrawlTmp(ctx)
+            // Keep Rust audio cache hint synced with Scheme A storage preference
+            LocalMediaHelpers.setStorageMode(ctx, LocalMediaHelpers.getStorageMode(ctx))
+        }
+        registerNetworkCallback()
+    }
+
+    private fun registerNetworkCallback() {
+        val cm = activity.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        if (networkCallback != null) return
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                notifyNetworkState(true)
+            }
+
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                val online = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                if (online) notifyNetworkState(true)
+            }
+
+            override fun onLost(network: Network) {
+                val active = cm.activeNetwork
+                notifyNetworkState(active != null)
+            }
+        }
+        networkCallback = cb
+        runCatching { cm.registerDefaultNetworkCallback(cb) }
+    }
+
+    private fun notifyNetworkState(online: Boolean) {
+        activity.runOnUiThread {
+            boundWebView?.let { wv ->
+                runCatching { wv.setNetworkAvailable(online) }
+                runCatching {
+                    wv.evaluateJavascript(
+                        "window.dispatchEvent(new CustomEvent('hs-network-changed',{detail:{online:$online}}));",
+                        null
+                    )
+                }
+            }
+        }
+        if (online) {
+            MobileAudioService.activeService?.onNetworkRecovered()
         }
     }
 
@@ -391,11 +485,14 @@ class MobileBridgePlugin(private val activity: Activity) : Plugin(activity) {
             var conn: HttpURLConnection? = null
             try {
                 targetFile.parentFile?.let { if (!it.exists()) it.mkdirs() }
-                conn = (URL(args.url).openConnection() as HttpURLConnection).apply {
+                val cm = activity.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                val u = URL(args.url)
+                conn = ((cm?.activeNetwork?.openConnection(u) ?: u.openConnection()) as HttpURLConnection).apply {
                     requestMethod = "GET"
                     connectTimeout = 15000
                     readTimeout = 30000
                     instanceFollowRedirects = true
+                    setRequestProperty("Connection", "close")
                 }
                 val code = conn.responseCode
                 if (code !in 200..299) {
@@ -734,6 +831,220 @@ class MobileBridgePlugin(private val activity: Activity) : Plugin(activity) {
                 invoke.resolve(JSObject().put("exportedPath", exportedPath))
             } catch (e: Exception) {
                 invoke.reject("导出音频失败：${e.message}")
+            }
+        }
+    }
+
+    // ==================== A2.1 Review Fixes: Native HTTP, Scheme A Storage, KeepScreenOn ====================
+
+    @Command
+    fun nativeHttpRequest(invoke: Invoke) {
+        val args = invoke.parseArgs(NativeHttpRequestArgs::class.java)
+        if (args.url.isBlank()) {
+            invoke.reject("请求地址为空")
+            return
+        }
+        ioExecutor.execute {
+            val method = args.method.uppercase().ifBlank { "GET" }
+            val timeout = args.timeoutMs.coerceIn(3000, 60000)
+            val cm = activity.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            val canRetry = method == "GET" || method == "HEAD" || method == "DELETE"
+            var lastErr: Exception? = null
+            val maxAttempts = if (canRetry) 2 else 1
+
+            for (attempt in 1..maxAttempts) {
+                var conn: HttpURLConnection? = null
+                try {
+                    val u = URL(args.url)
+                    conn = ((cm?.activeNetwork?.openConnection(u) ?: u.openConnection()) as HttpURLConnection).apply {
+                        requestMethod = method
+                        connectTimeout = timeout
+                        readTimeout = timeout
+                        instanceFollowRedirects = true
+                        setRequestProperty("Connection", "close")
+                        args.headers.forEach { (k, v) ->
+                            if (!k.equals("Connection", ignoreCase = true) && !k.equals("Content-Length", ignoreCase = true)) {
+                                setRequestProperty(k, v)
+                            }
+                        }
+                    }
+                    if (args.body != null && method != "GET" && method != "HEAD") {
+                        conn.doOutput = true
+                        val payloadBytes = args.body!!.toByteArray(Charsets.UTF_8)
+                        conn.outputStream.use { it.write(payloadBytes) }
+                    }
+                    val status = conn.responseCode
+                    val contentType = conn.contentType ?: ""
+                    val stream = if (status in 200..399) conn.inputStream else conn.errorStream
+                    val bodyText = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+                    invoke.resolve(
+                        JSObject()
+                            .put("status", status)
+                            .put("contentType", contentType)
+                            .put("body", bodyText)
+                    )
+                    return@execute
+                } catch (e: IOException) {
+                    lastErr = e
+                    if (attempt < maxAttempts) {
+                        runCatching { Thread.sleep(250) }
+                    }
+                } catch (e: Exception) {
+                    invoke.reject("网络请求异常：${e.message ?: "请检查网络连接"}")
+                    return@execute
+                } finally {
+                    conn?.disconnect()
+                }
+            }
+            invoke.reject("无法连接服务器：${lastErr?.message ?: "网络切换中，请稍后重试"}")
+        }
+    }
+
+    @Command
+    fun storageGetInfo(invoke: Invoke) {
+        ioExecutor.execute {
+            try {
+                val info = LocalMediaHelpers.getStorageInfo(activity.applicationContext)
+                invoke.resolve(JSObject(info.toString()))
+            } catch (e: Exception) {
+                invoke.reject("读取存储信息失败：${e.message}")
+            }
+        }
+    }
+
+    @Command
+    fun storageSetMode(invoke: Invoke) {
+        val args = invoke.parseArgs(StorageModeArgs::class.java)
+        ioExecutor.execute {
+            try {
+                val info = LocalMediaHelpers.setStorageMode(activity.applicationContext, args.mode)
+                invoke.resolve(JSObject(info.toString()))
+            } catch (e: Exception) {
+                invoke.reject("切换存储目录失败：${e.message}")
+            }
+        }
+    }
+
+    @Command
+    fun storageClearTemp(invoke: Invoke) {
+        ioExecutor.execute {
+            try {
+                val freed = LocalMediaHelpers.clearAllTempDirs(activity.applicationContext)
+                invoke.resolve(JSObject().put("freedBytes", freed))
+            } catch (e: Exception) {
+                invoke.reject("清理临时文件失败：${e.message}")
+            }
+        }
+    }
+
+    @Command
+    fun setKeepScreenOn(invoke: Invoke) {
+        val args = invoke.parseArgs(KeepScreenOnArgs::class.java)
+        activity.runOnUiThread {
+            if (args.enabled) {
+                activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            } else {
+                activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        }
+        invoke.resolve(JSObject().put("ok", true))
+    }
+
+    // ==================== A2.2 BYOK AI Foreground Service & LRC File Picker ====================
+
+    @Command
+    fun byokStartGenerate(invoke: Invoke) {
+        try {
+            val args = invoke.parseArgs(StartByokArgs::class.java)
+            requestNotificationPermissionIfNeeded()
+            val taskId = "byok_${UUID.randomUUID().toString().take(8)}"
+            MobileByokService.startJob(
+                activity,
+                ByokJobRequest(
+                    taskId = taskId,
+                    mode = args.mode.ifBlank { "multimodal_single" },
+                    multimodalProvider = args.multimodalProvider.ifBlank { "gemini" },
+                    mmBaseUrl = args.mmBaseUrl.trim(),
+                    mmApiKey = args.mmApiKey.trim(),
+                    mmModel = args.mmModel.trim(),
+                    asrBaseUrl = args.asrBaseUrl.trim(),
+                    asrApiKey = args.asrApiKey.trim(),
+                    asrModel = args.asrModel.trim(),
+                    llmBaseUrl = args.llmBaseUrl.trim(),
+                    llmApiKey = args.llmApiKey.trim(),
+                    llmModel = args.llmModel.trim(),
+                    proxyUrl = args.proxyUrl?.trim()?.takeIf { it.isNotBlank() },
+                    skillPrompt = args.skillPrompt,
+                    trackTitle = args.trackTitle.trim(),
+                    originalArtist = args.originalArtist?.trim()?.takeIf { it.isNotBlank() },
+                    referenceLyrics = args.referenceLyrics,
+                    audioFilePath = args.audioFilePath?.trim()?.takeIf { it.isNotBlank() },
+                    audioUrl = args.audioUrl?.trim()?.takeIf { it.isNotBlank() }
+                )
+            )
+            invoke.resolve(JSObject().put("taskId", taskId))
+        } catch (e: Exception) {
+            invoke.reject(e.message ?: "启动 BYOK AI 任务失败")
+        }
+    }
+
+    @Command
+    fun byokGetStatus(invoke: Invoke) {
+        val st = MobileByokService.getStatusJson()
+        invoke.resolve(JSObject(st.toString()))
+    }
+
+    @Command
+    fun byokCancel(invoke: Invoke) {
+        MobileByokService.cancelInternal()
+        invoke.resolve(JSObject().put("ok", true))
+    }
+
+    @Command
+    fun byokReset(invoke: Invoke) {
+        MobileByokService.resetCompleted()
+        invoke.resolve(JSObject().put("ok", true))
+    }
+
+    @Command
+    fun lyricsPickLrcFile(invoke: Invoke) {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(
+                Intent.EXTRA_MIME_TYPES,
+                arrayOf("text/plain", "application/octet-stream", "text/*", "*/*")
+            )
+        }
+        startActivityForResult(invoke, intent, "onLrcFilePicked")
+    }
+
+    @ActivityCallback
+    fun onLrcFilePicked(invoke: Invoke, result: ActivityResult) {
+        val uri = result.data?.data
+        if (result.resultCode != Activity.RESULT_OK || uri == null) {
+            invoke.resolve(JSObject().put("cancelled", true))
+            return
+        }
+        ioExecutor.execute {
+            try {
+                val filename = runCatching {
+                    activity.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                        if (c.moveToFirst()) c.getString(0) else null
+                    }
+                }.getOrNull() ?: "lyrics.lrc"
+                val content = activity.contentResolver.openInputStream(uri)
+                    ?.bufferedReader(Charsets.UTF_8)
+                    ?.use { it.readText() }
+                    ?: throw IllegalStateException("无法读取歌词文件内容")
+                invoke.resolve(
+                    JSObject()
+                        .put("cancelled", false)
+                        .put("filename", filename)
+                        .put("content", content)
+                )
+            } catch (e: Exception) {
+                invoke.reject("导入歌词文件失败：${e.message}")
             }
         }
     }

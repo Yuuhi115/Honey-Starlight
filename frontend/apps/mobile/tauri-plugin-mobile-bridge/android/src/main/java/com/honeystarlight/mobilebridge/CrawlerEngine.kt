@@ -68,26 +68,44 @@ object CrawlerEngine {
         }.getOrDefault(Long.MAX_VALUE)
     }
 
+    fun isDirectCnDomain(url: String?): Boolean {
+        val lower = url?.trim()?.lowercase(Locale.US).orEmpty()
+        if (lower.isBlank()) return false
+        return lower.contains("bilibili.com") ||
+            lower.contains("b23.tv") ||
+            lower.contains("bilivideo.com") ||
+            lower.contains("acgvideo.com") ||
+            lower.contains("biliapi.net") ||
+            lower.contains("music.163.com")
+    }
+
     fun applyCommonRequestOptions(
         context: Context,
+        url: String,
         req: YoutubeDLRequest,
         proxyUrl: String?,
         useCookies: Boolean,
         extractorArgs: String?
     ) {
+        val directCn = isDirectCnDomain(url)
         req.addOption("--no-playlist")
         req.addOption("--no-mtime")
         req.addOption("--no-update")
         req.addOption("--no-check-certificates")
-        req.addOption("--remote-components", "ejs:github")
-        val cleanProxy = proxyUrl?.trim().orEmpty()
-        if (cleanProxy.isNotBlank()) {
-            req.addOption("--proxy", cleanProxy)
-        }
-        val cookieFile = LocalMediaHelpers.cookiesFile(context)
-        val hasCookies = useCookies && cookieFile.exists() && cookieFile.length() > 20L
-        if (hasCookies) {
-            req.addOption("--cookies", cookieFile.absolutePath)
+        if (!directCn) {
+            req.addOption("--remote-components", "ejs:github")
+            val cleanProxy = proxyUrl?.trim().orEmpty()
+            if (cleanProxy.isNotBlank()) {
+                req.addOption("--proxy", cleanProxy)
+            }
+            val cookieFile = LocalMediaHelpers.cookiesFile(context)
+            val hasCookies = useCookies && cookieFile.exists() && cookieFile.length() > 20L
+            if (hasCookies) {
+                req.addOption("--cookies", cookieFile.absolutePath)
+            }
+        } else {
+            // Bilibili and domestic sites always bypass custom YouTube proxy & YouTube cookies
+            req.addOption("--proxy", "")
         }
         val customArgs = extractorArgs?.trim().orEmpty()
         if (customArgs.isNotBlank()) {
@@ -99,6 +117,14 @@ object CrawlerEngine {
         val text = raw?.trim().orEmpty()
         if (text.isBlank()) return "采集失败，请检查链接、网络或 Cookies"
         val lower = text.lowercase(Locale.US)
+        if (
+            lower.contains("errno 111") ||
+            lower.contains("connection refused") ||
+            lower.contains("proxyerror") ||
+            lower.contains("unable to connect to proxy")
+        ) {
+            return "无法连接自定义代理端口（Connection refused）。若已关闭本地代理或改用手机 VPN，请前往「代理 / Cookies」清空自定义代理地址（留空即可跟随系统 VPN）。"
+        }
         if (
             lower.contains("found 0 n function possibilities") ||
             lower.contains("signature solving failed") ||
@@ -134,7 +160,7 @@ object CrawlerEngine {
     ): JSONObject {
         ensureInitialized(context)
         val req = YoutubeDLRequest(url.trim())
-        applyCommonRequestOptions(context, req, proxyUrl, useCookies, extractorArgs)
+        applyCommonRequestOptions(context, url.trim(), req, proxyUrl, useCookies, extractorArgs)
         val info = YoutubeDL.getInstance().getInfo(req)
         return JSONObject()
             .put("title", info.title ?: "")

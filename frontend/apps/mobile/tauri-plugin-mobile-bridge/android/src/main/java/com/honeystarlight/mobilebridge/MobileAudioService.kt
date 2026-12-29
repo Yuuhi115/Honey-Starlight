@@ -3,6 +3,7 @@ package com.honeystarlight.mobilebridge
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -71,6 +72,8 @@ class MobileAudioService : MediaSessionService() {
     @Volatile private var playMode: String = "list_loop"
     @Volatile private var playbackSpeed: Float = 1.0f
     @Volatile private var lastError: String? = null
+    @Volatile private var hadNetworkError: Boolean = false
+    @Volatile private var lastResumePositionMs: Long = 0L
     @Volatile private var loadSeq: Long = 0L
 
     override fun onCreate() {
@@ -88,13 +91,18 @@ class MobileAudioService : MediaSessionService() {
 
         exoPlayer.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
-                if (state == Player.STATE_ENDED) {
+                if (state == Player.STATE_READY) {
+                    hadNetworkError = false
+                    lastError = null
+                } else if (state == Player.STATE_ENDED) {
                     handleTrackEnded()
                 }
             }
 
             override fun onPlayerError(error: PlaybackException) {
                 lastError = error.localizedMessage ?: "音频解码或网络流异常"
+                hadNetworkError = true
+                lastResumePositionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
             }
         })
 
@@ -283,21 +291,35 @@ class MobileAudioService : MediaSessionService() {
         }
     }
 
-    private fun playIndexInternal(index: Int, autoPlay: Boolean) {
+    fun onNetworkRecovered() {
+        mainHandler.post {
+            if (!hadNetworkError || currentIndex !in queue.indices) return@post
+            val current = queue[currentIndex]
+            // Only auto-reconnect cloud streams
+            val isLocal = !current.localPath.isNullOrBlank() && File(current.localPath).exists()
+            if (isLocal) return@post
+            hadNetworkError = false
+            lastError = null
+            playIndexInternal(currentIndex, autoPlay = true, resumePositionMs = lastResumePositionMs)
+        }
+    }
+
+    private fun playIndexInternal(index: Int, autoPlay: Boolean, resumePositionMs: Long = 0L) {
         if (index !in queue.indices) return
         currentIndex = index
         lastError = null
+        hadNetworkError = false
         val track = queue[index]
         val seq = ++loadSeq
 
         val localFile = track.localPath?.takeIf { it.isNotBlank() }?.let { File(it) }
         if (localFile != null && localFile.exists()) {
-            loadMediaUri(track, Uri.fromFile(localFile), autoPlay)
+            loadMediaUri(track, Uri.fromFile(localFile), autoPlay, resumePositionMs)
             return
         }
         val presetStream = track.streamUrl?.takeIf { it.isNotBlank() }
-        if (presetStream != null) {
-            loadMediaUri(track, Uri.parse(presetStream), autoPlay)
+        if (presetStream != null && resumePositionMs == 0L) {
+            loadMediaUri(track, Uri.parse(presetStream), autoPlay, 0L)
             return
         }
 
@@ -313,18 +335,19 @@ class MobileAudioService : MediaSessionService() {
                 val resolvedUrl = fetchPlayTicketStreamUrl(auth, track.trackId)
                 mainHandler.post {
                     if (seq != loadSeq) return@post
-                    loadMediaUri(track, Uri.parse(resolvedUrl), autoPlay)
+                    loadMediaUri(track, Uri.parse(resolvedUrl), autoPlay, resumePositionMs)
                 }
             } catch (e: Exception) {
                 mainHandler.post {
                     if (seq != loadSeq) return@post
+                    hadNetworkError = true
                     lastError = "获取播放流失败: ${e.message ?: "网络异常"}"
                 }
             }
         }
     }
 
-    private fun loadMediaUri(track: MobileQueueTrack, uri: Uri, autoPlay: Boolean) {
+    private fun loadMediaUri(track: MobileQueueTrack, uri: Uri, autoPlay: Boolean, resumePositionMs: Long = 0L) {
         val metaBuilder = MediaMetadata.Builder()
             .setTitle(track.title)
             .setArtist(track.artist)
@@ -341,6 +364,9 @@ class MobileAudioService : MediaSessionService() {
         exoPlayer.setMediaItem(mediaItem)
         exoPlayer.playbackParameters = PlaybackParameters(playbackSpeed)
         exoPlayer.prepare()
+        if (resumePositionMs > 0L) {
+            exoPlayer.seekTo(resumePositionMs)
+        }
         if (autoPlay) {
             exoPlayer.play()
         }
@@ -348,12 +374,15 @@ class MobileAudioService : MediaSessionService() {
 
     private fun fetchPlayTicketStreamUrl(auth: MobileAuthContext, trackId: String): String {
         val base = auth.serverUrl.trimEnd('/')
-        val conn = (URL("$base/api/v1/tracks/$trackId/play-ticket").openConnection() as HttpURLConnection)
+        val url = URL("$base/api/v1/tracks/$trackId/play-ticket")
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val conn = ((cm?.activeNetwork?.openConnection(url) ?: url.openConnection()) as HttpURLConnection)
         conn.requestMethod = "POST"
         conn.connectTimeout = 10000
-        conn.readTimeout = 10000
+        conn.readTimeout = 12000
         conn.setRequestProperty("Authorization", "Bearer ${auth.accessToken}")
         conn.setRequestProperty("Content-Type", "application/json")
+        conn.setRequestProperty("Connection", "close")
         conn.doOutput = true
         conn.outputStream.use { it.write("{}".toByteArray()) }
 

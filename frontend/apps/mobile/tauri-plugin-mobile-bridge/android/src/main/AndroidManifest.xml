@@ -23,6 +23,11 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
+        <service
+            android:name="com.honeystarlight.mobilebridge.MobileByokService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
         <activity
             android:name="com.honeystarlight.mobilebridge.YoutubeCookiesActivity"
             android:exported="false"

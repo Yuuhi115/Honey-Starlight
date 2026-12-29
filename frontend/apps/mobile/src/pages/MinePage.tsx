@@ -19,6 +19,7 @@ interface MinePageProps {
   onOpenCache: () => void;
   onOpenSettings: () => void;
   onOpenCrawlStudio: () => void;
+  onOpenLyricsStudio: () => void;
   onOpenLocalLibrary: () => void;
 }
 
@@ -27,6 +28,7 @@ export const MinePage: React.FC<MinePageProps> = ({
   onOpenCache,
   onOpenSettings,
   onOpenCrawlStudio,
+  onOpenLyricsStudio,
   onOpenLocalLibrary,
 }) => {
   const { user } = useAuth();
@@ -122,9 +124,9 @@ export const MinePage: React.FC<MinePageProps> = ({
           <MenuRow
             icon={<Sparkles size={20} />}
             title="手机歌词工作室 & BYOK AI 打点台"
-            desc="阶段 A2.2 接入：三轨流式生成与全屏拇指打点"
-            badge="A2.2"
-            onClick={() => notify("歌词工作室与 BYOK AI 将在 A2.2 合入正式 v0.2.0", "info")}
+            desc="网易云/LRCLIB/LRC、AI 前台流式三轨生成与全屏拇指打点"
+            badge="已上线"
+            onClick={onOpenLyricsStudio}
           />
           <MenuRow
             icon={<Download size={20} />}

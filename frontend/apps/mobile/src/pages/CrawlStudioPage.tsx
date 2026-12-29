@@ -129,11 +129,13 @@ export const CrawlStudioPage: React.FC<CrawlStudioPageProps> = ({
           const autoName =
             st.mode === "slice" && autoPlaylist ? playlistName.trim() || "手机歌回切片歌单" : undefined;
           await ingestCrawledTracks(st.completedTracks, autoName);
+          const freedMb = ((st.cleanedTempBytes ?? 0) / (1024 * 1024)).toFixed(1);
           notify(
-            `已入库 ${st.completedTracks.length} 首本地曲目${autoName ? `并创建歌单「${autoName}」` : ""}`,
+            `已入库 ${st.completedTracks.length} 首本地曲目${autoName ? `并创建歌单「${autoName}」` : ""}（已清理 ${freedMb} MB 临时文件）`,
             "success"
           );
-          await crawlerReset();
+          // Do NOT call crawlerReset() here — keep the 100% completion view visible
+          // until the user taps 「继续采集」 or starts a new task.
         }
       } catch {
         // ignore transient poll error
@@ -244,6 +246,7 @@ export const CrawlStudioPage: React.FC<CrawlStudioPageProps> = ({
     }
     try {
       ingestedTaskRef.current = null;
+      await crawlerReset();
       if (mode === "single") {
         if (!singleTitle.trim()) {
           notify("请填写曲名", "error");
@@ -713,9 +716,14 @@ export const CrawlStudioPage: React.FC<CrawlStudioPageProps> = ({
             )}
 
             {status.stage === "done" && (
-              <div className="flex items-center gap-2 rounded-xl bg-[var(--status-success)]/10 p-3 text-xs font-medium text-[var(--status-success)]">
-                <CheckCircle2 size={16} />
-                <span>全部音频已落盘至手机本机曲库，临时文件已自动清理。</span>
+              <div className="flex items-start gap-2 rounded-xl bg-[var(--status-success)]/10 p-3 text-xs font-medium text-[var(--status-success)]">
+                <CheckCircle2 size={16} className="mt-0.5 shrink-0" />
+                <span>
+                  全部音频已落盘至本机曲库（共 {status.completedTracks.length} 首）
+                  {typeof status.cleanedTempBytes === "number" && status.cleanedTempBytes > 0
+                    ? `，已自动清理 ${(status.cleanedTempBytes / (1024 * 1024)).toFixed(1)} MB 临时缓存文件。`
+                    : "，临时文件已自动清理。"}
+                </span>
               </div>
             )}
 

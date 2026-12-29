@@ -38,6 +38,23 @@ pub struct HybridPlaylistsState {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LocalLyricLine {
+    pub time_ms: i64,
+    pub text: String,
+    pub translation: Option<String>,
+    pub romaji: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LocalLyricsRecord {
+    pub local_id: String,
+    pub offset_ms: i64,
+    pub source: String,
+    pub lines: Vec<LocalLyricLine>,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalStorageStats {
     pub track_count: usize,
@@ -53,6 +70,28 @@ fn local_lib_dir(app: &AppHandle) -> Result<PathBuf, String> {
     let dir = base.join("local_library");
     fs::create_dir_all(&dir).map_err(|e| format!("创建本地曲库目录失败: {e}"))?;
     Ok(dir)
+}
+
+fn local_lyrics_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = local_lib_dir(app)?.join("lyrics");
+    fs::create_dir_all(&dir).map_err(|e| format!("创建本地歌词目录失败: {e}"))?;
+    Ok(dir)
+}
+
+fn sanitize_local_id(raw: &str) -> String {
+    let stripped = raw.strip_prefix("local:").unwrap_or(raw);
+    stripped
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect()
+}
+
+fn lyrics_file_path(app: &AppHandle, local_id: &str) -> Result<PathBuf, String> {
+    let clean = sanitize_local_id(local_id);
+    if clean.is_empty() {
+        return Err("无效的本地曲目 ID".to_string());
+    }
+    Ok(local_lyrics_dir(app)?.join(format!("{clean}.json")))
 }
 
 fn tracks_index_path(app: &AppHandle) -> Result<PathBuf, String> {
@@ -169,6 +208,9 @@ pub fn local_delete_track(app: AppHandle, id: String) -> Result<(), String> {
         if let Some(cov) = removed.cover_path {
             let _ = fs::remove_file(cov);
         }
+        if let Ok(lp) = lyrics_file_path(&app, &removed.id) {
+            let _ = fs::remove_file(lp);
+        }
         write_tracks(&app, &tracks)?;
     }
 
@@ -209,4 +251,74 @@ pub fn hybrid_get_state(app: AppHandle) -> Result<HybridPlaylistsState, String> 
 #[tauri::command]
 pub fn hybrid_save_state(app: AppHandle, state: HybridPlaylistsState) -> Result<(), String> {
     write_hybrid_state(&app, &state)
+}
+
+#[tauri::command]
+pub fn local_get_lyrics(
+    app: AppHandle,
+    local_id: String,
+) -> Result<Option<LocalLyricsRecord>, String> {
+    let path = lyrics_file_path(&app, &local_id)?;
+    if !path.exists() {
+        return Ok(None);
+    }
+    let raw = fs::read_to_string(&path).map_err(|e| format!("读取本地歌词失败: {e}"))?;
+    let rec = serde_json::from_str::<LocalLyricsRecord>(&raw)
+        .map_err(|e| format!("解析本地歌词失败: {e}"))?;
+    Ok(Some(rec))
+}
+
+#[tauri::command]
+pub fn local_save_lyrics(
+    app: AppHandle,
+    local_id: String,
+    offset_ms: i64,
+    source: String,
+    lines: Vec<LocalLyricLine>,
+) -> Result<LocalLyricsRecord, String> {
+    let clean = sanitize_local_id(&local_id);
+    let path = lyrics_file_path(&app, &clean)?;
+    let now = format!(
+        "{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0)
+    );
+    let record = LocalLyricsRecord {
+        local_id: clean.clone(),
+        offset_ms,
+        source: if source.trim().is_empty() {
+            "manual".to_string()
+        } else {
+            source.trim().to_string()
+        },
+        lines,
+        updated_at: now,
+    };
+    write_json_atomic(&path, &record)?;
+
+    if let Ok(mut tracks) = read_tracks(&app) {
+        if let Some(item) = tracks.iter_mut().find(|t| t.id == clean) {
+            item.has_lyrics = !record.lines.is_empty();
+            let _ = write_tracks(&app, &tracks);
+        }
+    }
+    Ok(record)
+}
+
+#[tauri::command]
+pub fn local_delete_lyrics(app: AppHandle, local_id: String) -> Result<(), String> {
+    let clean = sanitize_local_id(&local_id);
+    let path = lyrics_file_path(&app, &clean)?;
+    if path.exists() {
+        fs::remove_file(&path).map_err(|e| format!("删除本地歌词失败: {e}"))?;
+    }
+    if let Ok(mut tracks) = read_tracks(&app) {
+        if let Some(item) = tracks.iter_mut().find(|t| t.id == clean) {
+            item.has_lyrics = false;
+            let _ = write_tracks(&app, &tracks);
+        }
+    }
+    Ok(())
 }

@@ -1,8 +1,8 @@
 # 项目断点状态（SESSION_STATE）
 
-- **最后更新**：2026-12-29 18:32
-- **当前阶段**：`Android A2.1 首轮真机测试与审查已完成（5 项改进方案与方案 A 已锁定并落盘文档），待用户指令启动「5 项修复 + A2.2 歌词工作室/BYOK AI」合并开发并发布正式 Android v0.2.0`（PC 双端 `v0.5.1` 严格冻结，后端零改动）
-- **当前状态**：`阿里云 M5 后端（Alembic head = 0006）在线稳定运行，A1/A2 零后端改动；A2.1 审查改进项（BUG-019）与存储方案 A 已写入 ANDROID_ARCHITECTURE.md v1.2、TROUBLESHOOTING.md、a2.1-delivery-report.md 与 SESSION_STATE.md，等待用户下达开工指令`
+- **最后更新**：2026-12-29 19:06
+- **当前阶段**：`Android A2 正式版（v0.2.0 / versionCode=2001）全栈开发、编译签名与归档已完成（含 A2.1 五项审查修复 + A2.2 歌词工作室 / BYOK AI 前台服务 / 触屏打点台），待用户真机验收后启动 Android A3（v0.3.0 全局悬浮歌词）`（PC 双端 `v0.5.1` 严格冻结，后端零改动）
+- **当前状态**：`阿里云 M5 后端（Alembic head = 0006）在线稳定运行，A1/A2 零后端改动；正式包 release\android\v0.2.0\Honey-Starlight_android_v0.2.0-arm64.apk（62.40 MB，v2/v3 同密钥验签通过）及 docs/tasks/a2-delivery-report.md 已落盘，等待用户覆盖安装真机测试`
 
 ## 1. 关键入口索引（防幻觉精准定位，勿盲扫全仓）
 - 设计文档：[PRD.md](file:///e:/hachi%20player/docs/PRD.md)、[UI_SPEC.md](file:///e:/hachi%20player/docs/UI_SPEC.md)（已升级至 `v1.7`，锁定 Android A1–A3 规划与移动端交互规范）、[ANDROID_ARCHITECTURE.md](file:///e:/hachi%20player/docs/ANDROID_ARCHITECTURE.md)（已升级至 `v1.2`，锁定 A2.1 审查 5 项修复、方案 A 存储目录与 VPN 切换网络自愈设计）、[API_CONTRACT.md](file:///e:/hachi%20player/docs/API_CONTRACT.md)（`v1.6`，后端零改动直接复用）
@@ -61,10 +61,11 @@
   - 实现手机纯本地曲库（SAF 导入复制到私有目录 + 元数据/封面编辑 + 导出至系统 `Music/HoneyStarlight`）与云端+本机混合歌单；
   - 产出 `release\android\v0.2.0-a2.1\Honey-Starlight_android_v0.2.0-a2.1-arm64.apk`（`62.32 MB`，`versionCode=2000`，v2/v3 同密钥验签通过），落盘 `docs/tasks/a2.1-delivery-report.md`。
 - [x] **Android A2.1 首轮真机测试与审查收口（2026-12-29）**：YouTube 单曲采集、WebView 提取 Cookies、本地曲库与热更新已实机跑通；用户提交 5 项改进清单（完成态 0% 误显、临时源音频清理提示、方案 A 存储目录查看/切换、VPN 切换自愈断连、B 站域名直连与端口拒绝提示），全部已落盘文档，确定与 A2.2 一并开发交付正式 `v0.2.0`。
-- [ ] **待启动「A2.1 五项修复 + A2.2 歌词工作室 & BYOK AI → 正式 `v0.2.0`」**（当前按用户要求仅更新文档，暂未开工代码）：
-  1. 先修齐 A2.1 的 5 项体验与稳定性改进（含 `BUG-019` VPN 切换自愈与方案 A 目录切换）；
-  2. 紧接着落地 A2.2：手机歌词工作室（网易云代理 / LRCLIB / `.lrc` / BYOK AI 原生前台服务三段流式生成 + 4 级容错解析 + 全屏触屏 `onPointerDown` 打点台 + 区间重锚定）；
-  3. 统一编译签名发布正式 `release\android\v0.2.0\Honey-Starlight_android_v0.2.0-arm64.apk` 并产出 `docs/tasks/a2-delivery-report.md`。
+- [x] **Android A2（`v0.2.0` 正式版）全栈开发、编译签名与归档完成（2026-12-29，Gemini，零后端改动、PC 零回归）**：
+  - 一次性修复 A2.1 首轮真机审查全部 5 项问题（`BUG-019` VPN/切网自愈原生 HTTP 通道 + `ConnectivityManager` 回调 + ExoPlayer 断流续播、采集完成态稳态保留与清理空间明示、方案 A 内部/外部专属存储目录查看切换、B 站自动直连与 `Connection refused` 中文引导）；
+  - 完整落地 A2.2 手机歌词工作室：原生 `MobileByokService`（`dataSync` 前台服务 + 通知栏进度/取消 + 内置 ffmpeg 25s 分段 + 智谱 ASR/GLM 流式关闭思考 & Gemini/Qwen-Omni 多模态）、Rust 本地歌词原子持久化、网易云/LRCLIB 在线检索 + SAF `.lrc/.srt` 导入、全屏防息屏 `onPointerDown` 触屏打点台（实时原生毫秒查询 + `-120ms` 反应补偿 + 撤回）与区间重锚定，并打通本机曲目全屏三轨歌词滚动播放；
+  - 产出 `release\android\v0.2.0\Honey-Starlight_android_v0.2.0-arm64.apk`（`62.40 MB`，`versionCode=2001`，v2/v3 同密钥验签通过，`SHA-256: A3E1A77C90787178B5AA0EE1740F5FE99A20ADD79912ADB26579081573A4C099`），落盘 `docs/tasks/a2-delivery-report.md`。
+- [ ] **待用户真机验收 Android `v0.2.0` 后启动 Android A3（`v0.3.0` 安卓全局透明穿透悬浮歌词 + 通知栏防锁死解锁）**。
 
 ## 4. 下一步唯一优先动作（Next Action）
-1. 等待用户下达开工指令后，按序执行：**修复 A2.1 五项改进（`BUG-019` + 存储方案 A）→ 开发 A2.2（歌词工作室 + BYOK AI 前台服务 + 触屏打点台）→ 统一打包签名正式 `v0.2.0`**。
+1. 等待用户覆盖安装 `release\android\v0.2.0\Honey-Starlight_android_v0.2.0-arm64.apk` 完成真机验收（重点复测 VPN 切换自愈、方案 A 存储切换、B 站直连、BYOK AI 前台歌词生成与全屏触屏打点台）；验收通过后启动 Android A3（`v0.3.0`）。

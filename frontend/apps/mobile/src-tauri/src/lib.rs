@@ -54,6 +54,18 @@ pub struct DeviceInfo {
 }
 
 fn cache_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    if let Ok(data_dir) = app.path().app_data_dir() {
+        let hint = data_dir.join("hs_active_cache_dir.txt");
+        if let Ok(raw) = fs::read_to_string(&hint) {
+            let trimmed = raw.trim();
+            if !trimmed.is_empty() {
+                let custom = PathBuf::from(trimmed);
+                if fs::create_dir_all(&custom).is_ok() {
+                    return Ok(custom);
+                }
+            }
+        }
+    }
     let base = app
         .path()
         .app_cache_dir()
@@ -564,6 +576,82 @@ async fn local_export_to_music(
     .map_err(|e| format!("导出音频异常: {e}"))?
 }
 
+#[tauri::command]
+async fn mobile_http_request(
+    app: AppHandle,
+    url: String,
+    method: String,
+    headers: Option<std::collections::HashMap<String, String>>,
+    body: Option<String>,
+    timeout_ms: Option<i32>,
+) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.mobile_bridge().invoke(
+            "nativeHttpRequest",
+            json!({
+                "url": url,
+                "method": method,
+                "headers": headers.unwrap_or_default(),
+                "body": body,
+                "timeoutMs": timeout_ms.unwrap_or(15000)
+            }),
+        )
+    })
+    .await
+    .map_err(|e| format!("原生网络请求异常: {e}"))?
+}
+
+#[tauri::command]
+fn storage_get_info(app: AppHandle) -> Result<Value, String> {
+    app.mobile_bridge().invoke("storageGetInfo", json!({}))
+}
+
+#[tauri::command]
+fn storage_set_mode(app: AppHandle, mode: String) -> Result<Value, String> {
+    app.mobile_bridge()
+        .invoke("storageSetMode", json!({ "mode": mode }))
+}
+
+#[tauri::command]
+fn storage_clear_temp(app: AppHandle) -> Result<Value, String> {
+    app.mobile_bridge().invoke("storageClearTemp", json!({}))
+}
+
+#[tauri::command]
+fn mobile_set_keep_screen_on(app: AppHandle, enabled: bool) -> Result<Value, String> {
+    app.mobile_bridge()
+        .invoke("setKeepScreenOn", json!({ "enabled": enabled }))
+}
+
+#[tauri::command]
+fn byok_start_generate(app: AppHandle, payload: Value) -> Result<Value, String> {
+    app.mobile_bridge().invoke("byokStartGenerate", payload)
+}
+
+#[tauri::command]
+fn byok_get_status(app: AppHandle) -> Result<Value, String> {
+    app.mobile_bridge().invoke("byokGetStatus", json!({}))
+}
+
+#[tauri::command]
+fn byok_cancel(app: AppHandle) -> Result<Value, String> {
+    app.mobile_bridge().invoke("byokCancel", json!({}))
+}
+
+#[tauri::command]
+fn byok_reset(app: AppHandle) -> Result<Value, String> {
+    app.mobile_bridge().invoke("byokReset", json!({}))
+}
+
+#[tauri::command]
+async fn lyrics_pick_lrc_file(app: AppHandle) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.mobile_bridge().invoke("lyricsPickLrcFile", json!({}))
+    })
+    .await
+    .map_err(|e| format!("选择歌词文件异常: {e}"))?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -593,6 +681,11 @@ pub fn run() {
             mobile_open_battery_settings,
             mobile_open_autostart_settings,
             mobile_get_device_info,
+            mobile_http_request,
+            storage_get_info,
+            storage_set_mode,
+            storage_clear_temp,
+            mobile_set_keep_screen_on,
             local_store::local_list_tracks,
             local_store::local_upsert_tracks,
             local_store::local_update_track_meta,
@@ -600,6 +693,9 @@ pub fn run() {
             local_store::local_get_storage_stats,
             local_store::hybrid_get_state,
             local_store::hybrid_save_state,
+            local_store::local_get_lyrics,
+            local_store::local_save_lyrics,
+            local_store::local_delete_lyrics,
             crawler_get_engine_info,
             crawler_probe_url,
             crawler_test_proxy,
@@ -617,6 +713,11 @@ pub fn run() {
             local_pick_audio_files,
             local_pick_cover_image,
             local_export_to_music,
+            byok_start_generate,
+            byok_get_status,
+            byok_cancel,
+            byok_reset,
+            lyrics_pick_lrc_file,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Honey & Starlight Mobile");

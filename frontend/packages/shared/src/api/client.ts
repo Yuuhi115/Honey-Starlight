@@ -30,6 +30,8 @@ export interface ApiClientHooks {
   getTokens: () => SessionTokens;
   onTokensRefreshed: (tokens: RefreshResponse) => void;
   onAuthFailure: () => void;
+  /** Optional custom fetch implementation (e.g. Android native activeNetwork HTTP bridge) */
+  fetchImpl?: (input: string, init?: RequestInit) => Promise<Response>;
 }
 
 export function normalizeBaseUrl(raw: string): string {
@@ -86,10 +88,15 @@ export class ApiClient {
     return `${this.baseUrl}${path}`;
   }
 
+  private fetchUrl(input: string, init?: RequestInit): Promise<Response> {
+    const impl = this.hooks.fetchImpl;
+    return impl ? impl(input, init) : fetch(input, init);
+  }
+
   async checkHealth(overrideBaseUrl?: string): Promise<{ health: HealthResponse; latencyMs: number }> {
     const target = normalizeBaseUrl(overrideBaseUrl ?? this.baseUrl);
     const start = performance.now();
-    const res = await fetch(`${target}/api/v1/health`, {
+    const res = await this.fetchUrl(`${target}/api/v1/health`, {
       method: "GET",
       headers: { Accept: "application/json" },
     });
@@ -106,7 +113,7 @@ export class ApiClient {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const res = await fetch(`${target}/api/v1/config/bootstrap`, {
+      const res = await this.fetchUrl(`${target}/api/v1/config/bootstrap`, {
         method: "GET",
         headers: { Accept: "application/json" },
         signal: controller.signal,
@@ -162,7 +169,7 @@ export class ApiClient {
 
     let res: Response;
     try {
-      res = await fetch(url, { ...rest, headers, body });
+      res = await this.fetchUrl(url, { ...rest, headers, body });
     } catch (err) {
       throw new ApiClientError(
         0,
@@ -316,7 +323,7 @@ export class ApiClient {
     if (!this.refreshPromise) {
       this.refreshPromise = (async () => {
         try {
-          const res = await fetch(`${this.baseUrl}/api/v1/auth/refresh`, {
+          const res = await this.fetchUrl(`${this.baseUrl}/api/v1/auth/refresh`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ refresh_token: refreshToken }),

@@ -26,6 +26,7 @@ interface FullscreenPlayerProps {
   onOpenQueue: () => void;
   onOpenComments: (track: TrackSummary) => void;
   onOpenActions: (track: TrackSummary) => void;
+  onOpenLyricsStudio?: (track: TrackSummary) => void;
 }
 
 const SPEEDS = [0.75, 1, 1.25, 1.5];
@@ -34,6 +35,7 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
   onOpenQueue,
   onOpenComments,
   onOpenActions,
+  onOpenLyricsStudio,
 }) => {
   const { api } = useAuth();
   const {
@@ -178,7 +180,19 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
             </div>
           </div>
         ) : (
-          <MobileLyricsView trackId={currentTrack.id} currentTimeSec={currentTime} onSeek={seek} />
+          <MobileLyricsView
+            trackId={currentTrack.id}
+            currentTimeSec={currentTime}
+            onSeek={seek}
+            onOpenLyricsStudio={
+              local && onOpenLyricsStudio
+                ? () => {
+                    setFullscreenOpen(false);
+                    onOpenLyricsStudio(currentTrack);
+                  }
+                : undefined
+            }
+          />
         )}
       </div>
 

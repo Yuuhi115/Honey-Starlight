@@ -6,7 +6,7 @@ import {
   type RefreshResponse,
   type UserProfile,
 } from "@honey-starlight/shared";
-import { setNativeAuthContext } from "../lib/mobileBridge";
+import { isTauriMobile, nativeHttpFetch, setNativeAuthContext } from "../lib/mobileBridge";
 
 const STORAGE_KEY = "hs_mobile_auth_v1";
 const SERVER_URL_KEY = "hs_mobile_server_url_v1";
@@ -75,7 +75,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     refreshToken: initial.refreshToken,
     mediaTicket: initial.mediaTicket,
   });
-  const [isOffline, setIsOffline] = useState<boolean>(!navigator.onLine);
+  const [isOffline, setIsOffline] = useState<boolean>(false);
 
   const serverUrlRef = useRef(serverUrl);
   serverUrlRef.current = serverUrl;
@@ -136,20 +136,66 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         onAuthFailure: () => {
           clearSession();
         },
+        fetchImpl: isTauriMobile()
+          ? (input, init) => {
+              if (init?.body instanceof FormData) {
+                return fetch(input, init);
+              }
+              return nativeHttpFetch(input, init);
+            }
+          : undefined,
       }),
     [clearSession, persist]
   );
 
   useEffect(() => {
-    const onOnline = () => setIsOffline(false);
-    const onOffline = () => setIsOffline(true);
+    let timer: number | null = null;
+    const probeServerReachability = () => {
+      if (timer !== null) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        void api
+          .checkHealth()
+          .then(() => setIsOffline(false))
+          .catch(() => {
+            // Only mark offline if navigator also believes offline; transient VPN switch won't lock UI
+            if (!navigator.onLine) setIsOffline(true);
+          });
+      }, 350);
+    };
+
+    const onOnline = () => {
+      setIsOffline(false);
+      probeServerReachability();
+    };
+    const onOffline = () => {
+      // Do not permanently lock offline on VPN toggle — verify with health probe
+      probeServerReachability();
+    };
+    const onNativeNetworkChanged = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ online?: boolean }>).detail;
+      if (detail?.online) {
+        setIsOffline(false);
+      }
+      probeServerReachability();
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        probeServerReachability();
+      }
+    };
+
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
+    window.addEventListener("hs-network-changed", onNativeNetworkChanged);
+    document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
+      if (timer !== null) window.clearTimeout(timer);
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
+      window.removeEventListener("hs-network-changed", onNativeNetworkChanged);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, []);
+  }, [api]);
 
   const applyAuthResponse = useCallback(
     (res: AuthResponse) => {

@@ -95,6 +95,7 @@ class MobileCrawlerService : Service() {
         try {
             cancelRequested = false
             activeProcessId = job.taskId
+            statusCleanedTempBytes = 0L
             logs.clear()
             completedTracks = JSONArray()
             updateState(
@@ -112,7 +113,7 @@ class MobileCrawlerService : Service() {
             CrawlerEngine.ensureInitialized(this) { appendLog(it) }
             checkCancelled()
 
-            val freeBytes = CrawlerEngine.availableSpaceBytes(cacheDir)
+            val freeBytes = CrawlerEngine.availableSpaceBytes(LocalMediaHelpers.crawlTmpRoot(this))
             if (freeBytes < 180L * 1024L * 1024L) {
                 throw IllegalStateException("手机可用存储空间不足 180MB，请先清理空间后再采集")
             }
@@ -125,13 +126,18 @@ class MobileCrawlerService : Service() {
             }
 
             checkCancelled()
+            val freedBytes = LocalMediaHelpers.dirSizeBytes(jobTmpDir)
+            runCatching { jobTmpDir.deleteRecursively() }
+            statusCleanedTempBytes = freedBytes
+            val freedMb = String.format(java.util.Locale.US, "%.1f", freedBytes / (1024.0 * 1024.0))
+            appendLog("已自动清理临时缓存 ${freedMb} MB")
             updateState(
                 active = false,
                 taskId = job.taskId,
                 mode = job.mode,
                 stage = "done",
                 percent = 100,
-                detail = "全部采集完成，共入库 ${completedTracks.length()} 首本地曲目",
+                detail = "全部采集完成，共入库 ${completedTracks.length()} 首本地曲目 · 已清理 ${freedMb} MB 临时文件",
                 currentIndex = if (job.mode == "slice") job.slices.size else 1,
                 totalItems = if (job.mode == "slice") job.slices.size else 1,
                 error = null
@@ -181,7 +187,7 @@ class MobileCrawlerService : Service() {
         updateState(true, job.taskId, "single", "downloading", 12, "正在下载音频流与封面...", 0, 1, null)
         val outTemplate = File(tmpDir, "track.%(ext)s").absolutePath
         val req = YoutubeDLRequest(job.url.trim())
-        CrawlerEngine.applyCommonRequestOptions(this, req, job.proxyUrl, job.useCookies, job.extractorArgs)
+        CrawlerEngine.applyCommonRequestOptions(this, job.url.trim(), req, job.proxyUrl, job.useCookies, job.extractorArgs)
         req.addOption("-f", "bestaudio/best")
         req.addOption("--write-thumbnail")
         req.addOption("--convert-thumbnails", "jpg")
@@ -232,7 +238,7 @@ class MobileCrawlerService : Service() {
             val thumbDir = File(tmpDir, "thumb").apply { mkdirs() }
             runCatching {
                 val tReq = YoutubeDLRequest(job.url.trim())
-                CrawlerEngine.applyCommonRequestOptions(this, tReq, job.proxyUrl, job.useCookies, job.extractorArgs)
+                CrawlerEngine.applyCommonRequestOptions(this, job.url.trim(), tReq, job.proxyUrl, job.useCookies, job.extractorArgs)
                 tReq.addOption("--skip-download")
                 tReq.addOption("--write-thumbnail")
                 tReq.addOption("--convert-thumbnails", "jpg")
@@ -249,7 +255,7 @@ class MobileCrawlerService : Service() {
 
                 val sectionExpr = "*${CrawlerEngine.formatSec(slice.startSec)}-${CrawlerEngine.formatSec(slice.endSec)}"
                 val req = YoutubeDLRequest(job.url.trim())
-                CrawlerEngine.applyCommonRequestOptions(this, req, job.proxyUrl, job.useCookies, job.extractorArgs)
+                CrawlerEngine.applyCommonRequestOptions(this, job.url.trim(), req, job.proxyUrl, job.useCookies, job.extractorArgs)
                 req.addOption("-f", "bestaudio/best")
                 req.addOption("--download-sections", sectionExpr)
                 req.addOption("--force-keyframes-at-cuts")
@@ -290,7 +296,7 @@ class MobileCrawlerService : Service() {
             // Mode A: Download full pure audio once, then slice locally with bundled ffmpeg
             updateState(true, job.taskId, "slice", "downloading", 10, "正在下载歌回整段纯音频...", 0, total, null)
             val req = YoutubeDLRequest(job.url.trim())
-            CrawlerEngine.applyCommonRequestOptions(this, req, job.proxyUrl, job.useCookies, job.extractorArgs)
+            CrawlerEngine.applyCommonRequestOptions(this, job.url.trim(), req, job.proxyUrl, job.useCookies, job.extractorArgs)
             req.addOption("-f", "bestaudio/best")
             req.addOption("--write-thumbnail")
             req.addOption("--convert-thumbnails", "jpg")
@@ -509,6 +515,7 @@ class MobileCrawlerService : Service() {
         @Volatile private var statusDetail: String = ""
         @Volatile private var statusCurrentIndex: Int = 0
         @Volatile private var statusTotalItems: Int = 0
+        @Volatile private var statusCleanedTempBytes: Long = 0L
         @Volatile private var statusError: String? = null
         @Volatile private var completedTracks: JSONArray = JSONArray()
         private val logs = CopyOnWriteArrayList<String>()
@@ -551,6 +558,7 @@ class MobileCrawlerService : Service() {
                 .put("detail", statusDetail)
                 .put("currentIndex", statusCurrentIndex)
                 .put("totalItems", statusTotalItems)
+                .put("cleanedTempBytes", statusCleanedTempBytes)
                 .put("error", statusError ?: JSONObject.NULL)
                 .put("logs", logArr)
                 .put("completedTracks", completedTracks)
@@ -562,6 +570,7 @@ class MobileCrawlerService : Service() {
                 statusMode = "idle"
                 statusPercent = 0
                 statusDetail = ""
+                statusCleanedTempBytes = 0L
                 statusError = null
                 completedTracks = JSONArray()
                 logs.clear()

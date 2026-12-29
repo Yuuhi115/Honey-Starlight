@@ -115,6 +115,7 @@ export interface CrawlerStatus {
   detail: string;
   currentIndex: number;
   totalItems: number;
+  cleanedTempBytes?: number;
   error: string | null;
   logs: string[];
   completedTracks: LocalTrackRecord[];
@@ -285,6 +286,7 @@ export async function crawlerGetStatus(): Promise<CrawlerStatus> {
       detail: "",
       currentIndex: 0,
       totalItems: 0,
+      cleanedTempBytes: 0,
       error: null,
       logs: [],
       completedTracks: [],

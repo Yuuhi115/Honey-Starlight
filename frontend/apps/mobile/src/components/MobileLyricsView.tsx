@@ -1,6 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { findActiveLyricIndex, LOCAL_TRACK_PREFIX, type TrackLyricsResponse } from "@honey-starlight/shared";
-import { Minus, Plus, RotateCcw } from "lucide-react";
+import {
+  extractLocalTrackId,
+  findActiveLyricIndex,
+  LOCAL_TRACK_PREFIX,
+  type TrackLyricsResponse,
+} from "@honey-starlight/shared";
+import { Minus, Plus, RotateCcw, Sparkles } from "lucide-react";
+import { localGetLyrics } from "../lib/lyricsBridge";
 import { useAuth } from "../state/AuthContext";
 import { useSettings, type LyricFontSize } from "../state/SettingsContext";
 
@@ -8,6 +14,7 @@ interface MobileLyricsViewProps {
   trackId: string;
   currentTimeSec: number;
   onSeek: (sec: number) => void;
+  onOpenLyricsStudio?: () => void;
 }
 
 const FONT_CLASS: Record<LyricFontSize, { main: string; sub: string }> = {
@@ -20,12 +27,14 @@ export const MobileLyricsView: React.FC<MobileLyricsViewProps> = ({
   trackId,
   currentTimeSec,
   onSeek,
+  onOpenLyricsStudio,
 }) => {
   const { api } = useAuth();
   const { settings, updateSettings } = useSettings();
   const [lyrics, setLyrics] = useState<TrackLyricsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [localOffsetMs, setLocalOffsetMs] = useState(0);
+  const [reloadTick, setReloadTick] = useState(0);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const lineRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -33,16 +42,51 @@ export const MobileLyricsView: React.FC<MobileLyricsViewProps> = ({
   const isLocal = trackId.startsWith(LOCAL_TRACK_PREFIX);
 
   useEffect(() => {
+    const onUpdated = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ trackId?: string }>).detail;
+      if (!detail?.trackId || detail.trackId === trackId) {
+        setReloadTick((v) => v + 1);
+      }
+    };
+    window.addEventListener("hs-local-lyrics-updated", onUpdated);
+    return () => window.removeEventListener("hs-local-lyrics-updated", onUpdated);
+  }, [trackId]);
+
+  useEffect(() => {
     let alive = true;
     setLocalOffsetMs(0);
+    setLoading(true);
     if (isLocal) {
-      setLyrics(null);
-      setLoading(false);
+      const rawId = extractLocalTrackId(trackId);
+      void localGetLyrics(rawId)
+        .then((rec) => {
+          if (!alive) return;
+          if (!rec || rec.lines.length === 0) {
+            setLyrics(null);
+            return;
+          }
+          setLyrics({
+            track_id: trackId,
+            lyrics_supported: true,
+            has_lyrics: true,
+            has_translation: rec.lines.some((l) => Boolean(l.translation?.trim())),
+            has_romaji: rec.lines.some((l) => Boolean(l.romaji?.trim())),
+            offset_ms: rec.offset_ms || 0,
+            source: rec.source || "manual",
+            updated_at: rec.updated_at || null,
+            lines: rec.lines,
+          });
+        })
+        .catch(() => {
+          if (alive) setLyrics(null);
+        })
+        .finally(() => {
+          if (alive) setLoading(false);
+        });
       return () => {
         alive = false;
       };
     }
-    setLoading(true);
     void api
       .get<TrackLyricsResponse>(`/api/v1/tracks/${trackId}/lyrics`)
       .then((res) => {
@@ -57,7 +101,7 @@ export const MobileLyricsView: React.FC<MobileLyricsViewProps> = ({
     return () => {
       alive = false;
     };
-  }, [api, isLocal, trackId]);
+  }, [api, isLocal, reloadTick, trackId]);
 
   const effectiveMs = Math.round(currentTimeSec * 1000) + (lyrics?.offset_ms ?? 0) + localOffsetMs;
 
@@ -94,9 +138,18 @@ export const MobileLyricsView: React.FC<MobileLyricsViewProps> = ({
         </p>
         <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">
           {isLocal
-            ? "手机歌词工作室与 BYOK AI 配词将在 A2.2 接入，敬请期待 ♪"
+            ? "可在手机歌词工作室搜索网易云/LRCLIB、导入 .lrc 或用 BYOK AI 听歌生成三轨并拇指打点 ♪"
             : "管理员在 Studio 配词后将自动同步到这里；沉浸聆听 HACHI 的声音吧 ♪"}
         </p>
+        {isLocal && onOpenLyricsStudio && (
+          <button
+            type="button"
+            onClick={onOpenLyricsStudio}
+            className="mt-4 inline-flex min-h-[42px] items-center gap-1.5 rounded-full bg-[var(--accent-honey)] px-5 text-xs font-semibold text-white shadow-sm"
+          >
+            <Sparkles size={14} /> 去歌词工作室配词
+          </button>
+        )}
       </div>
     );
   }

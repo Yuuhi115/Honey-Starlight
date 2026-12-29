@@ -20,37 +20,185 @@ import java.util.UUID
 
 object LocalMediaHelpers {
 
+    private const val PREFS_STORAGE = "hs_storage_prefs"
+    private const val KEY_STORAGE_MODE = "storage_mode"
+
+    fun getStorageMode(context: Context): String {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_STORAGE, Context.MODE_PRIVATE)
+        val saved = prefs.getString(KEY_STORAGE_MODE, "internal") ?: "internal"
+        return if (saved == "external" && context.applicationContext.getExternalFilesDir(null) != null) {
+            "external"
+        } else {
+            "internal"
+        }
+    }
+
+    fun setStorageMode(context: Context, mode: String): JSONObject {
+        val appCtx = context.applicationContext
+        val normalized = if (mode == "external" && appCtx.getExternalFilesDir(null) != null) {
+            "external"
+        } else {
+            "internal"
+        }
+        appCtx.getSharedPreferences(PREFS_STORAGE, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_STORAGE_MODE, normalized)
+            .apply()
+        // Sync active audio cache dir path so Rust cache commands use the exact same directory
+        val activeCache = audioCacheDir(appCtx)
+        runCatching {
+            File(appCtx.filesDir, "hs_active_cache_dir.txt").writeText(activeCache.absolutePath, Charsets.UTF_8)
+        }
+        // Ensure target directories exist
+        localAudioDir(appCtx)
+        localCoversDir(appCtx)
+        return getStorageInfo(appCtx)
+    }
+
+    fun localLibraryRoot(context: Context): File {
+        val appCtx = context.applicationContext
+        val base = if (getStorageMode(appCtx) == "external") {
+            appCtx.getExternalFilesDir(null) ?: appCtx.filesDir
+        } else {
+            appCtx.filesDir
+        }
+        val dir = File(base, "local_library")
+        if (!dir.exists()) dir.mkdirs()
+        return dir
+    }
+
     fun localAudioDir(context: Context): File {
-        val dir = File(context.filesDir, "local_library/audio")
+        val dir = File(localLibraryRoot(context), "audio")
         if (!dir.exists()) dir.mkdirs()
         return dir
     }
 
     fun localCoversDir(context: Context): File {
-        val dir = File(context.filesDir, "local_library/covers")
+        val dir = File(localLibraryRoot(context), "covers")
+        if (!dir.exists()) dir.mkdirs()
+        return dir
+    }
+
+    fun audioCacheDir(context: Context): File {
+        val appCtx = context.applicationContext
+        val base = if (getStorageMode(appCtx) == "external") {
+            appCtx.externalCacheDir ?: appCtx.cacheDir
+        } else {
+            appCtx.cacheDir
+        }
+        val dir = File(base, "audio_cache")
         if (!dir.exists()) dir.mkdirs()
         return dir
     }
 
     fun cookiesFile(context: Context): File {
-        val dir = File(context.filesDir, "crawler_config")
+        val dir = File(context.applicationContext.filesDir, "crawler_config")
         if (!dir.exists()) dir.mkdirs()
         return File(dir, "youtube_cookies.txt")
     }
 
     fun crawlTmpRoot(context: Context): File {
-        val dir = File(context.cacheDir, "crawl_tmp")
+        val appCtx = context.applicationContext
+        val base = if (getStorageMode(appCtx) == "external") {
+            appCtx.externalCacheDir ?: appCtx.cacheDir
+        } else {
+            appCtx.cacheDir
+        }
+        val dir = File(base, "crawl_tmp")
         if (!dir.exists()) dir.mkdirs()
         return dir
     }
 
+    fun byokTmpRoot(context: Context): File {
+        val appCtx = context.applicationContext
+        val base = if (getStorageMode(appCtx) == "external") {
+            appCtx.externalCacheDir ?: appCtx.cacheDir
+        } else {
+            appCtx.cacheDir
+        }
+        val dir = File(base, "byok_tmp")
+        if (!dir.exists()) dir.mkdirs()
+        return dir
+    }
+
+    fun dirSizeBytes(file: File?): Long {
+        if (file == null || !file.exists()) return 0L
+        if (file.isFile) return file.length()
+        var total = 0L
+        file.listFiles()?.forEach { child ->
+            total += dirSizeBytes(child)
+        }
+        return total
+    }
+
     fun cleanupOrphanCrawlTmp(context: Context) {
-        runCatching {
-            val root = File(context.cacheDir, "crawl_tmp")
-            if (root.exists()) {
-                root.listFiles()?.forEach { it.deleteRecursively() }
+        val appCtx = context.applicationContext
+        val targets = listOfNotNull(
+            File(appCtx.cacheDir, "crawl_tmp"),
+            File(appCtx.cacheDir, "byok_tmp"),
+            appCtx.externalCacheDir?.let { File(it, "crawl_tmp") },
+            appCtx.externalCacheDir?.let { File(it, "byok_tmp") }
+        )
+        targets.forEach { root ->
+            runCatching {
+                if (root.exists()) {
+                    root.listFiles()?.forEach { it.deleteRecursively() }
+                }
             }
         }
+    }
+
+    fun clearAllTempDirs(context: Context): Long {
+        val appCtx = context.applicationContext
+        val targets = listOfNotNull(
+            File(appCtx.cacheDir, "crawl_tmp"),
+            File(appCtx.cacheDir, "byok_tmp"),
+            appCtx.externalCacheDir?.let { File(it, "crawl_tmp") },
+            appCtx.externalCacheDir?.let { File(it, "byok_tmp") }
+        )
+        var freed = 0L
+        targets.forEach { root ->
+            runCatching {
+                if (root.exists()) {
+                    freed += dirSizeBytes(root)
+                    root.listFiles()?.forEach { it.deleteRecursively() }
+                }
+            }
+        }
+        return freed
+    }
+
+    fun getStorageInfo(context: Context): JSONObject {
+        val appCtx = context.applicationContext
+        val mode = getStorageMode(appCtx)
+        val internalLocal = File(appCtx.filesDir, "local_library")
+        val externalBase = appCtx.getExternalFilesDir(null)
+        val externalLocal = externalBase?.let { File(it, "local_library") }
+        val internalCache = File(appCtx.cacheDir, "audio_cache")
+        val externalCache = appCtx.externalCacheDir?.let { File(it, "audio_cache") }
+
+        val localBytes = dirSizeBytes(File(internalLocal, "audio")) +
+            dirSizeBytes(File(internalLocal, "covers")) +
+            dirSizeBytes(externalLocal?.let { File(it, "audio") }) +
+            dirSizeBytes(externalLocal?.let { File(it, "covers") })
+        val cacheBytes = dirSizeBytes(internalCache) + dirSizeBytes(externalCache)
+        val tempBytes = dirSizeBytes(File(appCtx.cacheDir, "crawl_tmp")) +
+            dirSizeBytes(File(appCtx.cacheDir, "byok_tmp")) +
+            dirSizeBytes(appCtx.externalCacheDir?.let { File(it, "crawl_tmp") }) +
+            dirSizeBytes(appCtx.externalCacheDir?.let { File(it, "byok_tmp") })
+
+        return JSONObject()
+            .put("mode", mode)
+            .put("externalAvailable", externalBase != null)
+            .put("localLibraryDir", localLibraryRoot(appCtx).absolutePath)
+            .put("audioCacheDir", audioCacheDir(appCtx).absolutePath)
+            .put("internalLocalDir", internalLocal.absolutePath)
+            .put("externalLocalDir", externalLocal?.absolutePath ?: JSONObject.NULL)
+            .put("internalCacheDir", internalCache.absolutePath)
+            .put("externalCacheDir", externalCache?.absolutePath ?: JSONObject.NULL)
+            .put("localBytes", localBytes)
+            .put("cacheBytes", cacheBytes)
+            .put("tempBytes", tempBytes)
     }
 
     fun parseProxy(proxyUrl: String?): Proxy {

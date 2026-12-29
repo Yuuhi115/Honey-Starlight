@@ -17,7 +17,7 @@
   1. **VPN 切换断网（三层叠加）**：① 移动端接口走 WebView `fetch()`（Nginx HTTP/1.1 Keep-Alive 且无超时），切 VPN 后底层虚拟网卡 `tun0` 变更，Chromium 连接池继续复用死 Socket；② 小米/Android WebView 在切 VPN 时常触发 `window.offline` 却不补发 `online`，导致 `AuthContext.isOffline` 卡死为 `true`；③ ExoPlayer 流式播放中遇切网断流未自动重连；
   2. **完成回跳 0%**：`CrawlStudioPage.tsx` 轮询检测到 `stage === "done"` 入库后立刻调用 `crawlerReset()` 清空状态，650ms 后下一次轮询用 `idle / 0%` 覆盖了完成画面；
   3. **B 站误走代理**：`CrawlerEngine.applyCommonRequestOptions()` 未按域名区分国内站点（`bilibili.com` / `b23.tv`）与 YouTube，无条件附加了自定义代理、YouTube Cookies 与 `--remote-components ejs:github`。
-- **修复方案（已锁定，与 A2.2 一并合入正式 `v0.2.0` 交付）**：
+- **修复方案（已全部代码落地并打包签发正式 `v0.2.0` / `versionCode=2001`，待真机复测）**：
   - **VPN/网络切换自愈**：Kotlin 注册 `ConnectivityManager.registerDefaultNetworkCallback()` 主动刷新 WebView 网络态并派发前端重连事件；移动端 API 请求切至 Kotlin 原生 `activeNetwork.openConnection()` 通道（绑定当前最新活跃网卡 + 10s 超时 + 断连重试）；`AuthContext` 移除对 `navigator.onLine` 的死锁拦截，改为切网/回前台静默探测 `/api/v1/health`；ExoPlayer 切网报错后网络恢复自动从当前进度续播；
   - **采集完成状态固定**：`CrawlStudioPage` 入库后不再自动 `crawlerReset()`，保持停留在 `100% 全部完成` 并展示已入库首数与已清理的临时源音频 MB，仅在点「继续采集」或新起任务时重置；
   - **域名智能分流与友好提示**：识别 `bilibili.com` / `b23.tv` 自动直连（绕过自定义代理、YouTube Cookies 与 `ejs:github`），并对 `Connection refused` 输出清晰中文引导提示。

@@ -259,7 +259,7 @@ export const CrawlerSettingsSheet: React.FC<CrawlerSettingsSheetProps> = ({
             <span>采集代理（默认留空跟随手机 VPN）</span>
           </div>
           <p className="text-[11px] text-[var(--text-secondary)]">
-            仅作用于采集与内核更新，不影响听阿里云云端曲库直连。
+            仅作用于海外采集与内核更新，不影响阿里云曲库直连；识别 B 站（bilibili.com / b23.tv）等国内站点时将自动直连并绕过此处代理与 YouTube Cookies。
           </p>
           <input
             value={settings.proxyUrl}

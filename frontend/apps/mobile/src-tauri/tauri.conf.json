@@ -22,7 +22,7 @@
       "csp": null,
       "assetProtocol": {
         "enable": true,
-        "scope": ["$APPCACHE/**", "$APPDATA/**"]
+        "scope": ["$APPCACHE/**", "$APPDATA/**", "/storage/**", "/sdcard/**"]
       }
     }
   },

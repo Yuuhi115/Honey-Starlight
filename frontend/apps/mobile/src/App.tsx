@@ -13,6 +13,7 @@ import { CachePage } from "./pages/CachePage";
 import { CrawlStudioPage } from "./pages/CrawlStudioPage";
 import { HomePage } from "./pages/HomePage";
 import { LibraryPage, type LibrarySubTab } from "./pages/LibraryPage";
+import { LyricsStudioPage } from "./pages/LyricsStudioPage";
 import { MinePage } from "./pages/MinePage";
 import { SearchPage } from "./pages/SearchPage";
 import { SettingsPage } from "./pages/SettingsPage";
@@ -31,6 +32,7 @@ type SubView =
   | { kind: "tier" }
   | { kind: "cache" }
   | { kind: "crawl" }
+  | { kind: "lyrics"; track?: TrackSummary | null }
   | { kind: "settings" };
 
 const MobileShell: React.FC = () => {
@@ -69,6 +71,8 @@ const MobileShell: React.FC = () => {
   };
   const openCache = () => setSubView({ kind: "cache" });
   const openCrawlStudio = () => setSubView({ kind: "crawl" });
+  const openLyricsStudio = (track?: TrackSummary | null) =>
+    setSubView({ kind: "lyrics", track: track ?? null });
   const openSettings = () => setSubView({ kind: "settings" });
   const openLocalLibrary = () => {
     setLibraryTab("local");
@@ -139,6 +143,12 @@ const MobileShell: React.FC = () => {
             onBack={() => setSubView({ kind: "none" })}
             onOpenLocalLibrary={openLocalLibrary}
           />
+        ) : subView.kind === "lyrics" ? (
+          <LyricsStudioPage
+            initialTrack={subView.track}
+            onBack={() => setSubView({ kind: "none" })}
+            onOpenCrawlStudio={openCrawlStudio}
+          />
         ) : subView.kind === "settings" ? (
           <SettingsPage onBack={() => setSubView({ kind: "none" })} />
         ) : tab === "home" ? (
@@ -172,6 +182,7 @@ const MobileShell: React.FC = () => {
             onOpenCache={openCache}
             onOpenSettings={openSettings}
             onOpenCrawlStudio={openCrawlStudio}
+            onOpenLyricsStudio={() => openLyricsStudio(null)}
             onOpenLocalLibrary={openLocalLibrary}
           />
         )}
@@ -214,6 +225,7 @@ const MobileShell: React.FC = () => {
         onOpenQueue={() => setQueueOpen(true)}
         onOpenComments={(track) => setCommentTrack(track)}
         onOpenActions={(track) => setActionTrack(track)}
+        onOpenLyricsStudio={(track) => openLyricsStudio(track)}
       />
 
       <TrackActionSheet
@@ -223,6 +235,7 @@ const MobileShell: React.FC = () => {
         onOpenComments={(track) => setCommentTrack(track)}
         onOpenTierRank={(track) => openTierRankings(track)}
         onEditLocalTrack={(track) => setEditingLocalTrack(track)}
+        onOpenLyricsStudio={(track) => openLyricsStudio(track)}
       />
 
       <LocalTrackEditSheet
