@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { formatLyricTime, type LyricLine } from "@honey-starlight/shared";
 import {
   Check,
@@ -9,6 +10,7 @@ import {
   Undo2,
   X,
 } from "lucide-react";
+import { registerBackHandler } from "../lib/backHandler";
 import {
   isTauriMobile,
   nativeGetAudioState,
@@ -54,10 +56,15 @@ export const MobileTapSyncOverlay: React.FC<MobileTapSyncOverlayProps> = ({
   useEffect(() => {
     if (!open) return;
     void nativeSetKeepScreenOn(true);
+    const unregisterBack = registerBackHandler(() => {
+      onClose();
+      return true;
+    });
     return () => {
       void nativeSetKeepScreenOn(false);
+      unregisterBack();
     };
-  }, [open]);
+  }, [onClose, open]);
 
   useEffect(() => {
     if (!open) return;
@@ -115,8 +122,8 @@ export const MobileTapSyncOverlay: React.FC<MobileTapSyncOverlayProps> = ({
     onSetSpeed(SPEEDS[(idx + 1) % SPEEDS.length]);
   };
 
-  return (
-    <div className="fixed inset-0 z-[95] flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+  const overlay = (
+    <div className="fixed inset-0 z-[110] flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       {/* Top Bar */}
       <div className="safe-pt flex items-center justify-between border-b border-[var(--border-subtle)] px-4 pb-3">
         <button
@@ -265,4 +272,5 @@ export const MobileTapSyncOverlay: React.FC<MobileTapSyncOverlayProps> = ({
       </div>
     </div>
   );
+  return typeof document !== "undefined" ? createPortal(overlay, document.body) : overlay;
 };

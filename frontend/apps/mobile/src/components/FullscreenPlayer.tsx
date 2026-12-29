@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { formatDuration, isLocalTrack, type TrackSummary } from "@honey-starlight/shared";
 import {
   CheckCircle2,
@@ -18,6 +18,7 @@ import {
   SkipForward,
   Sparkles,
 } from "lucide-react";
+import { registerBackHandler } from "../lib/backHandler";
 import { useAuth } from "../state/AuthContext";
 import { usePlayer } from "../state/PlayerContext";
 import { MobileLyricsView } from "./MobileLyricsView";
@@ -61,6 +62,14 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
 
   const [tab, setTab] = useState<"cover" | "lyrics">("cover");
   const [draggingTime, setDraggingTime] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!fullscreenOpen) return;
+    return registerBackHandler(() => {
+      setFullscreenOpen(false);
+      return true;
+    });
+  }, [fullscreenOpen, setFullscreenOpen]);
 
   if (!fullscreenOpen || !currentTrack) return null;
 

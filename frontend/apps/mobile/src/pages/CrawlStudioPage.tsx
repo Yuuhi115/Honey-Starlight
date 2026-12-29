@@ -16,6 +16,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { CrawlerSettingsSheet } from "../components/CrawlerSettingsSheet";
+import { registerBackHandler } from "../lib/backHandler";
 import {
   cookiesGetStatus,
   crawlerCancel,
@@ -48,6 +49,36 @@ interface CrawlStudioPageProps {
 
 type CrawlMode = "single" | "slice";
 type WizardStep = 1 | 2 | 3;
+
+const INGESTED_TASK_KEY = "hs_mobile_ingested_crawl_task_id";
+let memoryIngestedTaskId: string | null = null;
+
+function isTaskAlreadyIngested(taskId: string): boolean {
+  if (memoryIngestedTaskId === taskId) return true;
+  try {
+    return sessionStorage.getItem(INGESTED_TASK_KEY) === taskId;
+  } catch {
+    return false;
+  }
+}
+
+function markTaskIngested(taskId: string): void {
+  memoryIngestedTaskId = taskId;
+  try {
+    sessionStorage.setItem(INGESTED_TASK_KEY, taskId);
+  } catch {
+    // ignore storage quota
+  }
+}
+
+function clearIngestedTaskMark(): void {
+  memoryIngestedTaskId = null;
+  try {
+    sessionStorage.removeItem(INGESTED_TASK_KEY);
+  } catch {
+    // ignore
+  }
+}
 
 export const CrawlStudioPage: React.FC<CrawlStudioPageProps> = ({
   onBack,
@@ -90,7 +121,15 @@ export const CrawlStudioPage: React.FC<CrawlStudioPageProps> = ({
   // Execution status
   const [status, setStatus] = useState<CrawlerStatus | null>(null);
   const [logsOpen, setLogsOpen] = useState(false);
-  const ingestedTaskRef = useRef<string | null>(null);
+
+  // Back gesture inside step 2 returns cleanly to step 1
+  useEffect(() => {
+    if (step !== 2) return;
+    return registerBackHandler(() => {
+      setStep(1);
+      return true;
+    });
+  }, [step]);
 
   const updateSettings = (next: CrawlerSettings) => {
     setSettings(next);
@@ -123,9 +162,9 @@ export const CrawlStudioPage: React.FC<CrawlStudioPageProps> = ({
           st.stage === "done" &&
           st.taskId &&
           st.completedTracks.length > 0 &&
-          ingestedTaskRef.current !== st.taskId
+          !isTaskAlreadyIngested(st.taskId)
         ) {
-          ingestedTaskRef.current = st.taskId;
+          markTaskIngested(st.taskId);
           const autoName =
             st.mode === "slice" && autoPlaylist ? playlistName.trim() || "手机歌回切片歌单" : undefined;
           await ingestCrawledTracks(st.completedTracks, autoName);
@@ -245,7 +284,7 @@ export const CrawlStudioPage: React.FC<CrawlStudioPageProps> = ({
       return;
     }
     try {
-      ingestedTaskRef.current = null;
+      clearIngestedTaskMark();
       await crawlerReset();
       if (mode === "single") {
         if (!singleTitle.trim()) {

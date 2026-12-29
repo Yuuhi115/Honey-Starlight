@@ -13,6 +13,8 @@ import android.os.Build
 import android.provider.OpenableColumns
 import android.view.WindowManager
 import android.webkit.WebView
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.ActivityResult
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -223,6 +225,33 @@ class MobileBridgePlugin(private val activity: Activity) : Plugin(activity) {
             LocalMediaHelpers.setStorageMode(ctx, LocalMediaHelpers.getStorageMode(ctx))
         }
         registerNetworkCallback()
+        registerBackGestureHandler()
+    }
+
+    private fun registerBackGestureHandler() {
+        val compActivity = activity as? ComponentActivity ?: return
+        val callback = object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                val wv = boundWebView
+                if (wv == null) {
+                    isEnabled = false
+                    compActivity.onBackPressedDispatcher.onBackPressed()
+                    isEnabled = true
+                    return
+                }
+                wv.evaluateJavascript(
+                    "(function(){ try { return window.__hsHandleBack ? window.__hsHandleBack() : false; } catch(e) { return false; } })()"
+                ) { raw ->
+                    val handled = raw?.trim()?.equals("true", ignoreCase = true) == true
+                    if (!handled) {
+                        isEnabled = false
+                        compActivity.onBackPressedDispatcher.onBackPressed()
+                        isEnabled = true
+                    }
+                }
+            }
+        }
+        compActivity.onBackPressedDispatcher.addCallback(compActivity, callback)
     }
 
     private fun registerNetworkCallback() {

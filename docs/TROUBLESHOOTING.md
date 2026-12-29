@@ -6,6 +6,31 @@
 
 ---
 
+## BUG-020（A2 v0.2.0 首轮实机审查 / 2026-12-29）：B 站解析被 `--proxy ""` 吞掉链接、弹窗底部按钮被播放栏遮挡、重进采集页重复弹 Toast、左滑直接退出 App
+
+- **影响范围**：Android 移动端 `CrawlerEngine.kt`、`MobileBridgePlugin.kt`、`BottomSheet.tsx`、`MobileTapSyncOverlay.tsx`、`TierPosterModal.tsx`、`LyricsStudioPage.tsx`、`CrawlStudioPage.tsx`、`LibraryPage.tsx`、`FullscreenPlayer.tsx`、`App.tsx`
+- **错误现象（v0.2.0 实机审查反馈 5 项）**：
+  1. **B 站无论挂不挂梯子都解析失败**：从 A2.1 升至 v0.2.0 后，B 站视频全部卡在解析阶段报错；
+  2. **所有页面内上滑弹窗底部按钮被播放栏/Tab 栏遮挡，且顶部横杠无法拖动**：歌词工作室的「搜词」「BYOK AI 三轨」、采集页的「网络/Cookies/内核」底部按钮均被底部播放栏盖住；
+  3. **采集完成后划出页面再重进会重复弹出「已入库」成功 Toast**：除非点击「继续采集」重置，否则每次进页面都会再弹一次；
+  4. **除首页外其他页面系统左滑返回直接退出整个 App**：必须点左上角小箭头才能返回，不符合安卓直觉。
+- **根本原因**：
+  1. **`youtubedl-android` 空参数陷阱**：`CrawlerEngine.applyCommonRequestOptions()` 对 B 站等国内站写了 `req.addOption("--proxy", "")`，但 `YoutubeDLRequest.buildCommand()` 会忽略空字符串值，导致实际传给 `yt-dlp` 的参数变成 `["--proxy", "https://www.bilibili.com/..."]`——B 站链接直接被当成代理地址吞掉；
+  2. **CSS 层叠上下文锁死**：`<main>` 带 `relative z-10`，而底部 `MiniPlayer + 4-Tab Nav` 在兄弟节点上为 `z-30`；写在页面组件内部的 `BottomSheet` / 弹窗虽然标了 `z-[90]`，却被锁在 `<main>` 的 `z-10` 内部，永远被 `z-30` 的播放栏遮盖；且 `BottomSheet` 顶部横杠只是静态装饰条，没有绑定拖拽手势；
+  3. **组件卸载重置去重 Ref**：`CrawlStudioPage` 用组件内 `useRef` 记录已入库的 `taskId`，离开页面卸载后 `ref` 归零，重进页面轮询到 `stage === "done"` 再次触发入库 Toast；
+  4. **未拦截原生返回分发器**：Tauri Android 单页应用使用 React 状态管理视图，未注册 `ComponentActivity.onBackPressedDispatcher`，导致任何页面边缘左滑都会直接退出 Activity。
+- **修复方案（已全部落地并重签 `v0.2.0 / versionCode=2002` 覆盖升级包）**：
+  - `CrawlerEngine.kt`：国内站分支直接**不传** `--proxy` / `--cookies` / `ejs:github`（彻底移除 `req.addOption("--proxy", "")`）；
+  - `BottomSheet.tsx`、`MobileTapSyncOverlay.tsx`、`TierPosterModal.tsx`、`RangeReanchorModal`：全部改为 `createPortal(..., document.body)` 提升至 `z-[100]` / `z-[110]`，彻底脱离 `<main z-10>`；`BottomSheet` 顶部横杠接入真实 `PointerEvent` 上拉展开至 `92vh` / 下拉收起或关闭手势，并增加底部安全区留白；
+  - `CrawlStudioPage.tsx`：已入库 `taskId` 去重改为模块级变量 + `sessionStorage` 持久化；
+  - `MobileBridgePlugin.kt` + `src/lib/backHandler.ts` + `App.tsx` / `BottomSheet` / `FullscreenPlayer` / `MobileTapSyncOverlay` / `CrawlStudioPage` / `LibraryPage`：原生注册 `OnBackPressedCallback` 桥接前端 LIFO 返回栈，按「弹窗/打点台 → 全屏播放器 → 页内子视图/步骤 → 页面导航历史栈 → 根首页退出 App」逐级返回。
+- **防复发规范**：
+  1. 调用 `youtubedl-android` 的 `YoutubeDLRequest.addOption(key, value)` 时**严禁传入空字符串 `""`**；需要跳过某参数时直接不调用 `addOption`；
+  2. 移动端所有 `fixed inset-0` 弹窗/抽屉/全屏遮罩**必须**使用 `createPortal(..., document.body)` 渲染并接入 `registerBackHandler()`；
+  3. 跨页面保留状态的去重标记必须存放在模块级或 `sessionStorage`，不可仅依赖随组件卸载清空的 `useRef`。
+
+---
+
 ## BUG-019（A2.1 真机审查 / 2026-12-29）：切换 VPN 开关导致永久断网需杀后台、采集完成后误闪 0%、B 站误走 YouTube 代理
 
 - **影响范围**：Android 移动端 `AuthContext.tsx`、`MobileBridgePlugin.kt`、`MobileAudioService.kt`、`CrawlStudioPage.tsx`、`CrawlerEngine.kt`

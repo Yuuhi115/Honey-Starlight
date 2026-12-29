@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { TrackCategory, TrackSummary } from "@honey-starlight/shared";
 import { Home, Library, Search, User } from "lucide-react";
 import { AuthScreen } from "./components/AuthScreen";
@@ -8,6 +8,7 @@ import { MiniPlayer } from "./components/MiniPlayer";
 import { MobileCommentsSheet } from "./components/MobileCommentsSheet";
 import { QueueSheet } from "./components/QueueSheet";
 import { TrackActionSheet } from "./components/TrackActionSheet";
+import { registerBackHandler } from "./lib/backHandler";
 import { AlbumDetailPage } from "./pages/AlbumDetailPage";
 import { CachePage } from "./pages/CachePage";
 import { CrawlStudioPage } from "./pages/CrawlStudioPage";
@@ -35,6 +36,8 @@ type SubView =
   | { kind: "lyrics"; track?: TrackSummary | null }
   | { kind: "settings" };
 
+type NavEntry = { tab: MainTab; subView: SubView };
+
 const MobileShell: React.FC = () => {
   const { api, isAuthenticated } = useAuth();
   const { themeConfig, resolvedMode } = useRemoteTheme();
@@ -42,6 +45,10 @@ const MobileShell: React.FC = () => {
 
   const [tab, setTab] = useState<MainTab>("home");
   const [subView, setSubView] = useState<SubView>({ kind: "none" });
+  const navStackRef = useRef<NavEntry[]>([]);
+  const currentNavRef = useRef<NavEntry>({ tab, subView });
+  currentNavRef.current = { tab, subView };
+
   const [libraryTab, setLibraryTab] = useState<LibrarySubTab>("tracks");
   const [libraryCategory, setLibraryCategory] = useState<TrackCategory | "all">("all");
   const [libraryArtist, setLibraryArtist] = useState<string | null>(null);
@@ -51,6 +58,44 @@ const MobileShell: React.FC = () => {
   const [queueOpen, setQueueOpen] = useState(false);
   const [commentTrack, setCommentTrack] = useState<TrackSummary | null>(null);
   const [tierFocusTrack, setTierFocusTrack] = useState<TrackSummary | null>(null);
+
+  const navigateTo = useCallback((nextTab: MainTab, nextSubView: SubView) => {
+    const cur = currentNavRef.current;
+    const same = cur.tab === nextTab && cur.subView.kind === nextSubView.kind &&
+      (cur.subView.kind !== "album" || nextSubView.kind !== "album" || cur.subView.albumId === nextSubView.albumId);
+    if (!same) {
+      navStackRef.current = [...navStackRef.current.slice(-24), cur];
+    }
+    setTab(nextTab);
+    setSubView(nextSubView);
+  }, []);
+
+  const goBack = useCallback((): boolean => {
+    const stack = navStackRef.current;
+    if (stack.length > 0) {
+      const prev = stack[stack.length - 1];
+      navStackRef.current = stack.slice(0, -1);
+      setTab(prev.tab);
+      setSubView(prev.subView);
+      return true;
+    }
+    const cur = currentNavRef.current;
+    if (cur.subView.kind !== "none") {
+      setSubView({ kind: "none" });
+      return true;
+    }
+    if (cur.tab !== "home") {
+      setTab("home");
+      return true;
+    }
+    // Already at root Home page with no overlays: let Android exit the app
+    return false;
+  }, []);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    return registerBackHandler(() => goBack());
+  }, [goBack, isAuthenticated]);
 
   if (!isAuthenticated) {
     return <AuthScreen />;
@@ -64,41 +109,44 @@ const MobileShell: React.FC = () => {
   const backdropBlur = Math.max(0, Math.min(48, themeConfig.backdrop_blur_px ?? 18));
   const backdropOpacity = Math.max(0, Math.min(0.65, themeConfig.backdrop_opacity ?? 0.25));
 
-  const openAlbum = (albumId: string) => setSubView({ kind: "album", albumId });
+  const openAlbum = (albumId: string) => navigateTo(tab, { kind: "album", albumId });
   const openTierRankings = (focus?: TrackSummary) => {
     if (focus) setTierFocusTrack(focus);
-    setSubView({ kind: "tier" });
+    navigateTo(tab, { kind: "tier" });
   };
-  const openCache = () => setSubView({ kind: "cache" });
-  const openCrawlStudio = () => setSubView({ kind: "crawl" });
+  const openCache = () => navigateTo(tab, { kind: "cache" });
+  const openCrawlStudio = () => navigateTo(tab, { kind: "crawl" });
   const openLyricsStudio = (track?: TrackSummary | null) =>
-    setSubView({ kind: "lyrics", track: track ?? null });
-  const openSettings = () => setSubView({ kind: "settings" });
+    navigateTo(tab, { kind: "lyrics", track: track ?? null });
+  const openSettings = () => navigateTo(tab, { kind: "settings" });
   const openLocalLibrary = () => {
     setLibraryTab("local");
-    setSubView({ kind: "none" });
-    setTab("library");
+    navigateTo("library", { kind: "none" });
   };
 
   const openCategoryInLibrary = (cat: TrackCategory) => {
     setLibraryTab("tracks");
     setLibraryCategory(cat);
     setLibraryArtist(null);
-    setSubView({ kind: "none" });
-    setTab("library");
+    navigateTo("library", { kind: "none" });
   };
 
   const openArtistInLibrary = (artistName?: string) => {
     setLibraryTab("artists");
     setLibraryCategory("all");
     setLibraryArtist(artistName ?? null);
-    setSubView({ kind: "none" });
-    setTab("library");
+    navigateTo("library", { kind: "none" });
   };
 
   const handleSelectTab = (next: MainTab) => {
-    setSubView({ kind: "none" });
-    setTab(next);
+    if (next === "home") {
+      // Returning to root Home tab resets history so swiping back from Home exits cleanly
+      navStackRef.current = [];
+      setSubView({ kind: "none" });
+      setTab("home");
+      return;
+    }
+    navigateTo(next, { kind: "none" });
   };
 
   return (
@@ -126,31 +174,31 @@ const MobileShell: React.FC = () => {
         {subView.kind === "album" ? (
           <AlbumDetailPage
             albumId={subView.albumId}
-            onBack={() => setSubView({ kind: "none" })}
+            onBack={() => void goBack()}
             onTrackMore={setActionTrack}
           />
         ) : subView.kind === "tier" ? (
           <TierRankingsPage
-            onBack={() => setSubView({ kind: "none" })}
+            onBack={() => void goBack()}
             focusTrack={tierFocusTrack}
             onConsumeFocusTrack={() => setTierFocusTrack(null)}
             onTrackMore={setActionTrack}
           />
         ) : subView.kind === "cache" ? (
-          <CachePage onBack={() => setSubView({ kind: "none" })} />
+          <CachePage onBack={() => void goBack()} />
         ) : subView.kind === "crawl" ? (
           <CrawlStudioPage
-            onBack={() => setSubView({ kind: "none" })}
+            onBack={() => void goBack()}
             onOpenLocalLibrary={openLocalLibrary}
           />
         ) : subView.kind === "lyrics" ? (
           <LyricsStudioPage
             initialTrack={subView.track}
-            onBack={() => setSubView({ kind: "none" })}
+            onBack={() => void goBack()}
             onOpenCrawlStudio={openCrawlStudio}
           />
         ) : subView.kind === "settings" ? (
-          <SettingsPage onBack={() => setSubView({ kind: "none" })} />
+          <SettingsPage onBack={() => void goBack()} />
         ) : tab === "home" ? (
           <HomePage
             onOpenAlbum={openAlbum}

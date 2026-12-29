@@ -27,6 +27,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { TrackListItem } from "../components/TrackListItem";
+import { registerBackHandler } from "../lib/backHandler";
 import { useAuth } from "../state/AuthContext";
 import { useLocalLibrary } from "../state/LocalLibraryContext";
 import { usePlayer } from "../state/PlayerContext";
@@ -92,6 +93,25 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
   useEffect(() => {
     if (initialArtist !== undefined) setSelectedArtist(initialArtist);
   }, [initialArtist]);
+
+  useEffect(() => {
+    if (!activePlaylist && !activeLocalPlaylist && !selectedArtist) return;
+    return registerBackHandler(() => {
+      if (activePlaylist) {
+        setActivePlaylist(null);
+        return true;
+      }
+      if (activeLocalPlaylist) {
+        setActiveLocalPlaylist(null);
+        return true;
+      }
+      if (selectedArtist) {
+        setSelectedArtist(null);
+        return true;
+      }
+      return false;
+    });
+  }, [activeLocalPlaylist, activePlaylist, selectedArtist]);
 
   const loadData = useCallback(async () => {
     if (tab === "local") return;

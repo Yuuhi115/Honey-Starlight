@@ -103,10 +103,10 @@ object CrawlerEngine {
             if (hasCookies) {
                 req.addOption("--cookies", cookieFile.absolutePath)
             }
-        } else {
-            // Bilibili and domestic sites always bypass custom YouTube proxy & YouTube cookies
-            req.addOption("--proxy", "")
         }
+        // Note: For domestic sites (Bilibili etc.), simply omit --proxy, --cookies, and ejs:github.
+        // Never pass req.addOption("--proxy", "") because youtubedl-android skips empty values,
+        // causing --proxy to swallow the video URL as its argument!
         val customArgs = extractorArgs?.trim().orEmpty()
         if (customArgs.isNotBlank()) {
             req.addOption("--extractor-args", customArgs)

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   extractLocalTrackId,
   formatLyricTime,
@@ -26,6 +27,7 @@ import {
 import { MobileByokSheet } from "../components/MobileByokSheet";
 import { MobileLyricsSearchSheet } from "../components/MobileLyricsSearchSheet";
 import { MobileTapSyncOverlay } from "../components/MobileTapSyncOverlay";
+import { registerBackHandler } from "../lib/backHandler";
 import { localDeleteLyrics, localGetLyrics, localSaveLyrics } from "../lib/lyricsBridge";
 import { isTauriMobile } from "../lib/mobileBridge";
 import { useLocalLibrary } from "../state/LocalLibraryContext";
@@ -61,6 +63,14 @@ export const LyricsStudioPage: React.FC<LyricsStudioPageProps> = ({
   const [byokOpen, setByokOpen] = useState(false);
   const [tapSyncOpen, setTapSyncOpen] = useState(false);
   const [reanchorOpen, setReanchorOpen] = useState(false);
+
+  useEffect(() => {
+    if (!reanchorOpen) return;
+    return registerBackHandler(() => {
+      setReanchorOpen(false);
+      return true;
+    });
+  }, [reanchorOpen]);
 
   useEffect(() => {
     if (initialTrack?.id) {
@@ -540,19 +550,25 @@ export const LyricsStudioPage: React.FC<LyricsStudioPageProps> = ({
             onClose={() => setTapSyncOpen(false)}
           />
 
-          <RangeReanchorModal
-            open={reanchorOpen}
-            lines={lines}
-            defaultStartIdx={editingIdx ?? 0}
-            currentTimeMs={Math.round(activeSec * 1000)}
-            onApply={(nextLines, summary) => {
-              setLines(nextLines);
-              setDirty(true);
-              setReanchorOpen(false);
-              notify(summary, "success");
-            }}
-            onClose={() => setReanchorOpen(false)}
-          />
+          {typeof document !== "undefined" &&
+            createPortal(
+              <div className="relative z-[110]">
+                <RangeReanchorModal
+                  open={reanchorOpen}
+                  lines={lines}
+                  defaultStartIdx={editingIdx ?? 0}
+                  currentTimeMs={Math.round(activeSec * 1000)}
+                  onApply={(nextLines, summary) => {
+                    setLines(nextLines);
+                    setDirty(true);
+                    setReanchorOpen(false);
+                    notify(summary, "success");
+                  }}
+                  onClose={() => setReanchorOpen(false)}
+                />
+              </div>,
+              document.body
+            )}
         </>
       )}
     </div>

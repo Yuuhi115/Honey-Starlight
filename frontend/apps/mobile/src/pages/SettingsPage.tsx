@@ -31,7 +31,7 @@ interface SettingsPageProps {
   onBack: () => void;
 }
 
-const APP_VERSION = "v0.2.0 (Android A2)";
+const APP_VERSION = "v0.2.0 (Android A2 · build 2002)";
 
 function formatMb(bytes: number): string {
   if (!bytes || bytes <= 0) return "0.0 MB";

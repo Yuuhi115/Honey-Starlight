@@ -1,5 +1,7 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { Download, Share2, X } from "lucide-react";
+import { registerBackHandler } from "../lib/backHandler";
 import {
   isTauriMobile,
   nativeSaveImageToGallery,
@@ -16,6 +18,14 @@ interface TierPosterModalProps {
 export const TierPosterModal: React.FC<TierPosterModalProps> = ({ poster, onClose }) => {
   const { notify } = useToast();
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!poster) return;
+    return registerBackHandler(() => {
+      onClose();
+      return true;
+    });
+  }, [onClose, poster]);
 
   if (!poster) return null;
 
@@ -57,9 +67,9 @@ export const TierPosterModal: React.FC<TierPosterModalProps> = ({ poster, onClos
     }
   };
 
-  return (
+  const modal = (
     <div
-      className="fixed inset-0 z-[95] flex flex-col bg-black/85 backdrop-blur-md"
+      className="fixed inset-0 z-[110] flex flex-col bg-black/85 backdrop-blur-md"
       onClick={onClose}
     >
       <div
@@ -116,4 +126,5 @@ export const TierPosterModal: React.FC<TierPosterModalProps> = ({ poster, onClos
       </div>
     </div>
   );
+  return typeof document !== "undefined" ? createPortal(modal, document.body) : modal;
 };
